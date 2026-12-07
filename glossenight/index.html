@@ -493,7 +493,7 @@ el('showTrack').innerHTML = SLIDES.map((s,ix) => {
         <a class="btn btn-ghost" href="#koleksiyon">Tüm Koleksiyon</a>
       </div>
     </div></div>
-    <div class="slide-img"><img src="${img(p.v[0].i)}" alt="${p.n} — ${p.t}" ${ix?'loading="lazy"':''}></div>
+    <div class="slide-img"><img src="${img('hero-' + s.p)}" alt="${p.n} — ${p.t}" ${ix?'loading="lazy"':''}></div>
   </article>`;
 }).join('');
 el('showDots').innerHTML = SLIDES.map((s,i)=>`<button data-i="${i}" aria-current="${i===0}" aria-label="${i+1}. görsel"></button>`).join('');
