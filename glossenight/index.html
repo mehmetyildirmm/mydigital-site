@@ -340,6 +340,10 @@ img{max-width:100%;display:block}
 .stock{font-size:12.5px;color:var(--ok);display:flex;align-items:center;gap:7px}
 .stock.low{color:var(--warn)}
 .pd-acts{display:grid;gap:10px;margin-top:3px}
+.alert{background:#FBECE8;border-left:3px solid #B4472F;color:#8E3A26;padding:12px 15px;font-size:13.5px;display:none}
+.alert.on{display:block;animation:shake .4s}
+@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.opts.warn .opt:not(:disabled){border-color:#B4472F}
 .pd-note{font-size:12.5px;color:var(--muted);border-top:1px solid var(--line);padding-top:15px;margin:3px 0 0}
 @media(max-width:820px){.pd{grid-template-columns:1fr}.pd-inf{padding:24px 20px}.pd-inf h2{font-size:28px}}
 </style>
@@ -631,6 +635,7 @@ function renderProduct(){
         <div class="opts">${SIZES.map(s=>`<button class="opt" data-s="${s}" aria-pressed="${s===cur.s}" ${v.stock[s]===0?'disabled':''}>${s}</button>`).join('')}</div>
       </div>
       ${stockTxt}
+      <div class="alert" id="sizeAlert">Devam etmek için önce beden seçmen gerekiyor. Yukarıdaki bedenlerden birine dokun.</div>
       <div class="pd-acts">
         <button class="btn" id="addBtn">Sepete Ekle</button>
         <a class="btn btn-ghost" href="${waLink(`Merhaba, ${p.n} (${v.c}) modeli hakkında bilgi almak istiyorum.`)}" target="_blank" rel="noopener">Bu Model İçin WhatsApp'tan Sor</a>
@@ -659,7 +664,7 @@ function renderProduct(){
   }
   el('pdBody').onclick = e => {
     const vb = e.target.closest('[data-v]'); if(vb){ const n = +vb.dataset.v; const t = el('galTrack'); if(t) t.scrollTo({left:n*t.clientWidth, behavior:'smooth'}); cur.v = n; cur.s = null; syncColor(); return; }
-    const sb = e.target.closest('[data-s]'); if(sb && !sb.disabled){ cur.s = sb.dataset.s; syncSize(); return; }
+    const sb = e.target.closest('[data-s]'); if(sb && !sb.disabled){ cur.s = sb.dataset.s; el('sizeAlert').classList.remove('on'); sb.parentElement.classList.remove('warn'); syncSize(); return; }
     const db = e.target.closest('[data-doc]'); if(db){ showDoc(db.dataset.doc); return; }
     if(e.target.id === 'addBtn') addToCart();
   };
@@ -683,8 +688,10 @@ function syncSize(){
 }
 function addToCart(){
   if(!cur.s){
-    const l = el('pdBody').querySelectorAll('.lbl span')[1];
-    l.textContent = 'Beden — lütfen seç'; l.style.color = 'var(--warn)';
+    const a = el('sizeAlert'), row = el('pdBody').querySelectorAll('.opts')[1];
+    a.classList.remove('on'); void a.offsetWidth; a.classList.add('on');
+    row.classList.add('warn');
+    row.scrollIntoView({behavior:'smooth', block:'center'});
     return;
   }
   const p = PRODUCTS[cur.p], v = p.v[cur.v];
