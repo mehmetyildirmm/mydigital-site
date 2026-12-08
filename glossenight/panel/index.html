@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GlosseNight Yönetim Paneli</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+/* Plan: açık panel yüzeyi, erik vurgu, durum renkleri ayrı. Cormorant başlık + Jost arayüz. Düzen: sol menü + içerik, özet üstte. */
+:root{
+  --bg:#F7F4F1; --surface:#FFFFFF; --sidebar:#2B2329; --tint:#F2ECE7; --line:#E4DAD2;
+  --text:#2B2329; --muted:#857A80; --accent:#96536B; --accent-soft:#F7EDF1; --gold:#BFA06A;
+  --ok:#3E7A55; --ok-bg:#E8F2EC; --wait:#B07C2E; --wait-bg:#FAF0DF; --info:#3C6187; --info-bg:#E7EFF6; --bad:#A4442F; --bad-bg:#FAEAE6;
+  --display:'Cormorant Garamond',Georgia,serif; --body:'Jost','Helvetica Neue',Arial,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font-family:var(--body);font-weight:300;font-size:14.5px;line-height:1.55;-webkit-font-smoothing:antialiased}
+h1,h2,h3{font-family:var(--display);font-weight:400;margin:0;text-wrap:balance}
+button{font-family:inherit;cursor:pointer}
+img{display:block;max-width:100%}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+table{border-collapse:collapse;width:100%}
+</style>
+</head>
+<body>
+
+<style>
+.demobar{background:var(--gold);color:#241D14;font-size:11.5px;letter-spacing:.09em;text-transform:uppercase;text-align:center;padding:7px 16px}
+.demobar b{font-weight:500}
+.shell{display:grid;grid-template-columns:232px 1fr;min-height:calc(100% - 32px)}
+.side{background:var(--sidebar);color:#E8E0E4;padding:22px 0;display:flex;flex-direction:column;gap:26px}
+.side-brand{padding:0 22px;display:flex;align-items:center;gap:11px}
+.side-brand img{width:38px;height:38px;border-radius:50%}
+.side-brand span{font-family:var(--display);font-size:17px;letter-spacing:.14em}
+.side-brand b{color:var(--gold);font-weight:400}
+.menu{display:flex;flex-direction:column;gap:2px;padding:0 12px}
+.menu button{background:none;border:none;color:#B9AFB6;text-align:left;padding:11px 14px;font-size:13.5px;border-radius:6px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.menu button:hover{background:rgba(255,255,255,.06);color:#fff}
+.menu button[aria-current="true"]{background:var(--accent);color:#fff;font-weight:500}
+.pill-n{background:rgba(255,255,255,.18);border-radius:999px;font-size:11px;padding:1px 7px;min-width:20px;text-align:center}
+.menu button[aria-current="true"] .pill-n{background:rgba(255,255,255,.25)}
+.side-user{margin-top:auto;padding:16px 22px 0;border-top:1px solid rgba(255,255,255,.1);font-size:12.5px;color:#9B9099}
+.side-user b{display:block;color:#E8E0E4;font-weight:400;font-size:13.5px}
+.main{padding:26px 30px 50px;min-width:0}
+.bar{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:22px}
+.bar h1{font-size:30px}
+.bar p{margin:3px 0 0;color:var(--muted);font-size:13.5px}
+.btn{background:var(--accent);color:#fff;border:none;padding:10px 20px;font-size:12.5px;letter-spacing:.06em;font-weight:500;border-radius:6px}
+.btn:hover{background:#7E4259}
+.btn-sec{background:var(--surface);border:1px solid var(--line);color:var(--text)}
+.btn-sec:hover{background:var(--tint)}
+@media(max-width:880px){.shell{grid-template-columns:1fr}.side{flex-direction:row;align-items:center;gap:14px;overflow-x:auto;padding:12px 14px}.side-brand span,.side-user{display:none}.menu{flex-direction:row;padding:0}.menu button{white-space:nowrap}.main{padding:20px 16px 40px}}
+</style>
+<div class="demobar"><b>Örnek panel</b> — gerçek sipariş ve müşteri bilgisi içermez · Mehmet Yıldırım Digital</div>
+
+<div class="shell">
+  <nav class="side">
+    <div class="side-brand"><img src="../logo.webp" alt=""><span>GLOSSE<b>NIGHT</b></span></div>
+    <div class="menu" id="menu">
+      <button data-v="ozet" aria-current="true">Özet</button>
+      <button data-v="siparis">Siparişler <span class="pill-n" id="nOrders">0</span></button>
+      <button data-v="urun">Ürünler <span class="pill-n" id="nProd">0</span></button>
+      <button data-v="stok">Stok Uyarıları <span class="pill-n" id="nStock">0</span></button>
+      <button data-v="ayar">Ayarlar</button>
+    </div>
+    <div class="side-user"><b>Demo Kullanıcı</b>Mağaza yöneticisi</div>
+  </nav>
+  <main class="main" id="main"></main>
+</div>
+
+<style>
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-bottom:26px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:17px 18px}
+.tile .lab{font-size:11.5px;letter-spacing:.11em;text-transform:uppercase;color:var(--muted)}
+.tile .num{font-family:var(--display);font-size:33px;line-height:1.15;margin-top:5px;font-variant-numeric:tabular-nums}
+.tile .sub{font-size:12.5px;color:var(--muted);margin-top:2px}
+.tile.flag{border-left:3px solid var(--wait)}
+.tile.flag .num{color:var(--wait)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:22px}
+.card-hd{padding:15px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.card-hd h2{font-size:21px}
+.card-hd .hint{font-size:12.5px;color:var(--muted)}
+.tbl-wrap{overflow-x:auto}
+th{text-align:left;font-size:11px;letter-spacing:.11em;text-transform:uppercase;color:var(--muted);font-weight:400;padding:11px 16px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:13px 16px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tbody tr:hover{background:var(--tint)}
+.num-cell{font-variant-numeric:tabular-nums;white-space:nowrap}
+.ordno{font-family:var(--display);font-size:17px}
+.sub2{color:var(--muted);font-size:12.5px}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:4px 11px;border-radius:999px;white-space:nowrap}
+.chip::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
+.c-wait{background:var(--wait-bg);color:var(--wait)}
+.c-ok{background:var(--ok-bg);color:var(--ok)}
+.c-info{background:var(--info-bg);color:var(--info)}
+.c-bad{background:var(--bad-bg);color:var(--bad)}
+.c-done{background:var(--tint);color:var(--muted)}
+.lnk{background:none;border:none;color:var(--accent);font-size:12.5px;text-decoration:underline;padding:0}
+.thumb{width:40px;height:60px;object-fit:cover;border-radius:4px;background:var(--line)}
+.prod-cell{display:flex;gap:12px;align-items:center;min-width:220px}
+.sizes{display:flex;gap:5px;flex-wrap:wrap}
+.sz{font-size:11.5px;border:1px solid var(--line);border-radius:5px;padding:3px 8px;font-variant-numeric:tabular-nums}
+.sz.low{border-color:var(--wait);color:var(--wait);background:var(--wait-bg)}
+.sz.out{border-color:var(--line);color:#B9AFB6;background:var(--tint);text-decoration:line-through}
+.dots{display:flex;gap:4px}
+.dot{width:12px;height:12px;border-radius:50%;border:1.5px solid #fff;box-shadow:0 0 0 1px var(--line)}
+@media(max-width:620px){.tile .num{font-size:27px}}
+</style>
+
+<style>
+.ovl{position:fixed;inset:0;background:rgba(43,35,41,.45);z-index:50;display:none}
+.ovl.on{display:block}
+.drawer{position:fixed;top:0;right:0;height:100%;width:min(520px,100%);background:var(--bg);border-left:1px solid var(--line);z-index:60;transform:translateX(100%);transition:transform .28s ease;display:flex;flex-direction:column}
+.drawer.on{transform:none}
+.dr-hd{padding:18px 22px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:flex-start;gap:12px;background:var(--surface)}
+.dr-hd h2{font-size:24px}
+.x{background:none;border:none;font-size:25px;line-height:1;color:var(--muted);padding:0 4px}
+.x:hover{color:var(--accent)}
+.dr-bd{overflow-y:auto;padding:20px 22px;display:grid;gap:18px}
+.box{background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:15px 17px}
+.box h3{font-size:11.5px;letter-spacing:.11em;text-transform:uppercase;color:var(--muted);font-family:var(--body);font-weight:500;margin-bottom:11px}
+.kv{display:flex;justify-content:space-between;gap:14px;padding:6px 0;font-size:13.5px}
+.kv span:first-child{color:var(--muted)}
+.kv span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.line-item{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);align-items:center}
+.line-item:last-child{border:none}
+.line-item img{width:42px;height:63px;object-fit:cover;border-radius:4px}
+.steps{display:grid;gap:9px}
+.step{display:flex;gap:11px;align-items:flex-start;font-size:13.5px}
+.step i{width:9px;height:9px;border-radius:50%;background:var(--line);margin-top:6px;flex:none}
+.step.done i{background:var(--ok)}
+.step.now i{background:var(--wait);box-shadow:0 0 0 4px var(--wait-bg)}
+.step small{display:block;color:var(--muted);font-size:12px}
+.dr-ft{border-top:1px solid var(--line);padding:16px 22px;background:var(--surface);display:grid;gap:9px}
+.note{font-size:12.5px;color:var(--muted);background:var(--tint);border-left:2px solid var(--gold);padding:10px 13px;border-radius:0 6px 6px 0}
+</style>
+<div class="ovl" id="ovl"></div>
+<aside class="drawer" id="drawer" aria-label="Sipariş detayı">
+  <div class="dr-hd" id="drHd"></div>
+  <div class="dr-bd" id="drBd"></div>
+  <div class="dr-ft" id="drFt"></div>
+</aside>
+
+<script>
+const el = id => document.getElementById(id);
+const TL = n => n.toLocaleString('tr-TR') + ' TL';
+const SIZES = ['36','38','40','42','44'];
+
+const PRODUCTS = [
+ {k:'0-0', n:'Aurora', t:'Taş broşlu saten balık abiye', p:4900, renk:['#223A5E','#6B1E2B','#1A1A1A'], stok:[0,2,5,4,1]},
+ {k:'1-0', n:'Alya', t:'Boncuk işlemeli balon kol', p:5750, renk:['#D8BE8D','#9C8574','#223A5E','#1A1A1A'], stok:[3,6,4,2,0]},
+ {k:'2-0', n:'Derya', t:'Dantel yırtmaçlı saten uzun', p:4999, renk:['#A8737A','#1A1A1A'], stok:[2,4,3,1,1]},
+ {k:'3-0', n:'Mira', t:'Payetli tüy detaylı', p:4949, renk:['#B9BCC2','#1A1A1A','#C9A227'], stok:[1,3,2,2,0]},
+ {k:'4-0', n:'Selin', t:'Kare yaka korse detaylı', p:3799, renk:['#4A2A47','#223A5E','#1A1A1A'], stok:[4,7,5,3,2]},
+ {k:'5-0', n:'Reya', t:'Taş işlemeli kuyruklu', p:5399, renk:['#E3D9C8','#223A5E','#6B1E2B'], stok:[0,1,3,2,1]},
+ {k:'6-0', n:'Nisan', t:'Şallı drapeli pliseli şifon', p:5849, renk:['#D9B9AE','#8A8A92','#4A2A47'], stok:[2,5,4,3,1]},
+ {k:'7-0', n:'Ada', t:'İp askılı drapeli yırtmaçlı', p:4400, renk:['#1F5D4C','#6B1E2B','#223A5E','#1A1A1A'], stok:[3,4,6,2,2]},
+ {k:'8-0', n:'Elif', t:'V yaka uzun kollu kloş', p:6299, renk:['#9C8574','#1F5D4C','#1A1A1A'], stok:[1,2,2,1,0]},
+ {k:'13-0', n:'Lila', t:'Dantel puantiyeli tül mini', p:1800, renk:['#1A1A1A','#6B1E2B'], stok:[5,8,6,4,3]}
+];
+
+const ORDERS = [
+ {no:'GN482915', ad:'Elif Karaca', tel:'0532 ••• 41 07', il:'İstanbul / Beşiktaş',
+  adres:'Demo Mah. Örnek Sok. No:12 D:5', durum:'bekliyor', saat:'Bugün 14:22', odeme:'Havale / EFT',
+  not:'Boyum 1.68, topuklu ile giyeceğim. 20 Aralık nişan için lazım.',
+  kalem:[{k:'0-0',n:'Aurora',r:'Gece Mavisi',b:'38',f:4900}]},
+ {no:'GN482908', ad:'Zeynep Aydın', tel:'0505 ••• 22 18', il:'Ankara / Çankaya',
+  adres:'Demo Cad. Örnek Apt. No:44', durum:'hazirlaniyor', saat:'Bugün 11:05', odeme:'Havale / EFT',
+  not:'', kalem:[{k:'6-0',n:'Nisan',r:'Pudra',b:'40',f:5849}]},
+ {no:'GN482901', ad:'Merve Şahin', tel:'0543 ••• 77 60', il:'İzmir / Karşıyaka',
+  adres:'Demo Bulvarı No:8 Kat:3', durum:'kargoda', saat:'Dün 17:40', odeme:'Havale / EFT',
+  not:'Kargo kapıcıya bırakılmasın.',
+  kalem:[{k:'4-0',n:'Selin',r:'Mürdüm',b:'38',f:3799},{k:'13-0',n:'Lila',r:'Siyah',b:'36',f:1800}]},
+ {no:'GN482894', ad:'Buse Demir', tel:'0533 ••• 09 55', il:'Bursa / Nilüfer',
+  adres:'Demo Sok. No:3', durum:'tamamlandi', saat:'6 Ara 15:12', odeme:'Havale / EFT',
+  not:'', kalem:[{k:'7-0',n:'Ada',r:'Zümrüt',b:'42',f:4400}]},
+ {no:'GN482887', ad:'Ayşe Yılmaz', tel:'0506 ••• 31 24', il:'Antalya / Muratpaşa',
+  adres:'Demo Mah. No:19', durum:'iptal', saat:'5 Ara 09:30', odeme:'Havale / EFT',
+  not:'24 saat içinde ödeme ulaşmadı, otomatik iptal edildi.',
+  kalem:[{k:'8-0',n:'Elif',r:'Vizon',b:'38',f:6299}]}
+];
+
+const DURUM = {
+  bekliyor:{t:'Ödeme bekliyor', c:'c-wait'},
+  hazirlaniyor:{t:'Hazırlanıyor', c:'c-info'},
+  kargoda:{t:'Kargoda', c:'c-ok'},
+  tamamlandi:{t:'Tamamlandı', c:'c-done'},
+  iptal:{t:'İptal', c:'c-bad'}
+};
+const tutar = o => o.kalem.reduce((a,k)=>a+k.f,0);
+
+el('nOrders').textContent = ORDERS.filter(o=>['bekliyor','hazirlaniyor'].includes(o.durum)).length;
+el('nProd').textContent = PRODUCTS.length;
+const dusukler = [];
+PRODUCTS.forEach(p => p.stok.forEach((s,i) => { if(s <= 1) dusukler.push({p, size:SIZES[i], s}); }));
+el('nStock').textContent = dusukler.length;
+
+/* ---------- Görünümler ---------- */
+const V = {};
+
+V.ozet = () => {
+  const bekleyen = ORDERS.filter(o=>o.durum==='bekliyor');
+  const bugun = ORDERS.filter(o=>o.saat.startsWith('Bugün'));
+  const ciro = ORDERS.filter(o=>o.durum!=='iptal').reduce((a,o)=>a+tutar(o),0);
+  return `
+  <div class="bar"><div><h1>Özet</h1><p>8 Aralık 2026, Pazartesi</p></div>
+    <button class="btn btn-sec" data-go="siparis">Tüm siparişler</button></div>
+  <div class="tiles">
+    <div class="tile"><div class="lab">Bugünkü sipariş</div><div class="num">${bugun.length}</div><div class="sub">Son sipariş ${bugun[0]?.saat.replace('Bugün ','')||'—'}</div></div>
+    <div class="tile flag"><div class="lab">Ödeme bekleyen</div><div class="num">${bekleyen.length}</div><div class="sub">Toplam ${TL(bekleyen.reduce((a,o)=>a+tutar(o),0))}</div></div>
+    <div class="tile"><div class="lab">Bu ayki ciro</div><div class="num">${ciro.toLocaleString('tr-TR')}</div><div class="sub">TL · iptaller hariç</div></div>
+    <div class="tile flag"><div class="lab">Stok uyarısı</div><div class="num">${dusukler.length}</div><div class="sub">Biten veya son 1 beden</div></div>
+  </div>
+  <div class="card">
+    <div class="card-hd"><h2>İşlem bekleyen siparişler</h2><span class="hint">Satıra tıkla, detayı açılır</span></div>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Sipariş</th><th>Müşteri</th><th>Ürün</th><th>Tutar</th><th>Durum</th></tr></thead>
+      <tbody>${ORDERS.filter(o=>['bekliyor','hazirlaniyor'].includes(o.durum)).map(satir).join('')}</tbody>
+    </table></div>
+  </div>
+  <div class="card">
+    <div class="card-hd"><h2>Stokta azalanlar</h2><span class="hint">Site bu bedenleri otomatik kapatır</span></div>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Ürün</th><th>Beden</th><th>Kalan</th></tr></thead>
+      <tbody>${dusukler.slice(0,6).map(d=>`<tr>
+        <td><div class="prod-cell"><img class="thumb" src="../${d.p.k}.webp" alt=""><div><b style="font-weight:400">${d.p.n}</b><div class="sub2">${d.p.t}</div></div></div></td>
+        <td class="num-cell">${d.size}</td>
+        <td>${d.s === 0 ? '<span class="chip c-bad">Tükendi</span>' : '<span class="chip c-wait">Son 1 adet</span>'}</td></tr>`).join('')}</tbody>
+    </table></div>
+  </div>`;
+};
+
+const satir = o => `<tr data-o="${o.no}">
+  <td><div class="ordno">${o.no}</div><div class="sub2">${o.saat}</div></td>
+  <td>${o.ad}<div class="sub2">${o.il}</div></td>
+  <td>${o.kalem.map(k=>`${k.n} · ${k.r} · ${k.b}`).join('<br>')}</td>
+  <td class="num-cell">${TL(tutar(o))}</td>
+  <td><span class="chip ${DURUM[o.durum].c}">${DURUM[o.durum].t}</span></td></tr>`;
+
+V.siparis = () => `
+  <div class="bar"><div><h1>Siparişler</h1><p>${ORDERS.length} sipariş · havale/EFT ile ödeme</p></div>
+    <button class="btn btn-sec">Excel'e aktar</button></div>
+  <div class="card">
+    <div class="card-hd"><h2>Tüm siparişler</h2><span class="hint">Satıra tıkla, detayı açılır</span></div>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Sipariş</th><th>Müşteri</th><th>Ürün</th><th>Tutar</th><th>Durum</th></tr></thead>
+      <tbody>${ORDERS.map(satir).join('')}</tbody>
+    </table></div>
+  </div>
+  <div class="note">Havale ile gelen siparişte ürün 24 saat müşteriye ayrılır. Ödeme ulaşınca panelden "Ödemeyi onayla" denir, stok düşer. Süre dolarsa sipariş otomatik iptal olur ve bedenler yeniden satışa açılır.</div>`;
+
+V.urun = () => `
+  <div class="bar"><div><h1>Ürünler</h1><p>${PRODUCTS.length} model · 36–44 beden</p></div>
+    <div style="display:flex;gap:8px"><button class="btn btn-sec">Excel ile toplu yükle</button><button class="btn">Yeni ürün ekle</button></div></div>
+  <div class="card">
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Ürün</th><th>Renkler</th><th>Beden / stok</th><th>Fiyat</th><th></th></tr></thead>
+      <tbody>${PRODUCTS.map(p=>`<tr>
+        <td><div class="prod-cell"><img class="thumb" src="../${p.k}.webp" alt=""><div><b style="font-weight:400">${p.n}</b><div class="sub2">${p.t}</div></div></div></td>
+        <td><div class="dots">${p.renk.map(r=>`<i class="dot" style="background:${r}"></i>`).join('')}</div><div class="sub2" style="margin-top:4px">${p.renk.length} renk</div></td>
+        <td><div class="sizes">${p.stok.map((s,i)=>`<span class="sz ${s===0?'out':s<=1?'low':''}">${SIZES[i]}: ${s}</span>`).join('')}</div></td>
+        <td class="num-cell">${TL(p.p)}</td>
+        <td><button class="lnk">Düzenle</button></td></tr>`).join('')}</tbody>
+    </table></div>
+  </div>
+  <div class="note">Her rengin her bedeni ayrı stok tutar. Bir beden sıfırlandığında sitede otomatik "tükendi" görünür, sipariş verilemez. Yeni ürün eklerken görseller, beden tablosu ve kategori aynı ekrandan girilir.</div>`;
+
+V.stok = () => `
+  <div class="bar"><div><h1>Stok Uyarıları</h1><p>${dusukler.length} beden dikkat istiyor</p></div></div>
+  <div class="card"><div class="tbl-wrap"><table>
+    <thead><tr><th>Ürün</th><th>Beden</th><th>Kalan</th><th>Fiyat</th><th></th></tr></thead>
+    <tbody>${dusukler.map(d=>`<tr>
+      <td><div class="prod-cell"><img class="thumb" src="../${d.p.k}.webp" alt=""><div><b style="font-weight:400">${d.p.n}</b><div class="sub2">${d.p.t}</div></div></div></td>
+      <td class="num-cell">${d.size}</td>
+      <td>${d.s===0?'<span class="chip c-bad">Tükendi</span>':'<span class="chip c-wait">Son 1 adet</span>'}</td>
+      <td class="num-cell">${TL(d.p.p)}</td>
+      <td><button class="lnk">Stok gir</button></td></tr>`).join('')}</tbody>
+  </table></div></div>`;
+
+V.ayar = () => `
+  <div class="bar"><div><h1>Ayarlar</h1><p>Ödeme, kargo ve bildirim tercihleri</p></div></div>
+  <div class="tiles">
+    <div class="tile"><div class="lab">Ödeme yöntemi</div><div style="margin-top:9px"><span class="chip c-ok">Havale / EFT açık</span></div><div class="sub" style="margin-top:9px">Kredi kartı kapalı. İleride sanal POS eklenebilir.</div></div>
+    <div class="tile"><div class="lab">Stok rezervasyonu</div><div class="num" style="font-size:26px">24 saat</div><div class="sub">Ödeme gelmezse sipariş otomatik iptal</div></div>
+    <div class="tile"><div class="lab">Kargo</div><div style="margin-top:9px"><span class="chip c-ok">Ücretsiz</span></div><div class="sub" style="margin-top:9px">Türkiye geneli, tüm siparişlerde</div></div>
+  </div>
+  <div class="card">
+    <div class="card-hd"><h2>Banka bilgileri</h2><span class="hint">Sipariş sonunda müşteriye bu bilgiler gösterilir</span></div>
+    <div style="padding:17px 18px;display:grid;gap:9px">
+      <div class="kv"><span>Banka</span><span>— girilecek —</span></div>
+      <div class="kv"><span>Hesap sahibi</span><span>— girilecek —</span></div>
+      <div class="kv"><span>IBAN</span><span>— girilecek —</span></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-hd"><h2>Bildirimler</h2></div>
+    <div style="padding:17px 18px;display:grid;gap:9px">
+      <div class="kv"><span>Yeni sipariş e-postası</span><span><span class="chip c-ok">Açık</span></span></div>
+      <div class="kv"><span>Müşteriye sipariş onayı maili</span><span><span class="chip c-ok">Açık</span></span></div>
+      <div class="kv"><span>Kargo bilgisi maili</span><span><span class="chip c-ok">Açık</span></span></div>
+      <div class="kv"><span>WhatsApp bildirimi</span><span><span class="chip c-wait">Ek servis gerekir</span></span></div>
+    </div>
+  </div>`;
+
+/* ---------- Yönlendirme ---------- */
+let view = 'ozet';
+function render(){
+  el('main').innerHTML = V[view]();
+  [...el('menu').children].forEach(b => b.setAttribute('aria-current', b.dataset.v === view));
+  window.scrollTo({top:0});
+}
+el('menu').onclick = e => { const b = e.target.closest('[data-v]'); if(b){ view = b.dataset.v; render(); } };
+document.body.addEventListener('click', e => {
+  const g = e.target.closest('[data-go]'); if(g){ view = g.dataset.go; render(); return; }
+  const r = e.target.closest('[data-o]'); if(r) openOrder(r.dataset.o);
+});
+render();
+
+/* ---------- Sipariş detayı ---------- */
+function openOrder(no){
+  const o = ORDERS.find(x => x.no === no); if(!o) return;
+  const t = tutar(o);
+  const sira = ['bekliyor','hazirlaniyor','kargoda','tamamlandi'];
+  const ix = sira.indexOf(o.durum);
+  const adimlar = [
+    {t:'Sipariş alındı', s:'Siteden talep oluşturuldu'},
+    {t:'Ödeme onaylandı', s:'Havale hesaba geçti, stok düşüldü'},
+    {t:'Kargoya verildi', s:'Takip numarası müşteriye gönderildi'},
+    {t:'Teslim edildi', s:'Sipariş tamamlandı'}
+  ];
+  el('drHd').innerHTML = `<div><h2>${o.no}</h2><div class="sub2">${o.saat} · ${o.odeme}</div></div>
+    <button class="x" id="drX" aria-label="Kapat">×</button>`;
+  el('drBd').innerHTML = `
+    <div class="box"><h3>Durum</h3>
+      <div style="margin-bottom:13px"><span class="chip ${DURUM[o.durum].c}">${DURUM[o.durum].t}</span></div>
+      ${o.durum === 'iptal' ? `<div class="note" style="margin:0">${o.not}</div>` : `<div class="steps">${adimlar.map((a,i)=>`
+        <div class="step ${i < ix ? 'done' : i === ix ? 'now' : ''}"><i></i><div>${a.t}<small>${a.s}</small></div></div>`).join('')}</div>`}
+    </div>
+    <div class="box"><h3>Müşteri</h3>
+      <div class="kv"><span>Ad soyad</span><span>${o.ad}</span></div>
+      <div class="kv"><span>Telefon</span><span>${o.tel}</span></div>
+      <div class="kv"><span>Şehir</span><span>${o.il}</span></div>
+      <div class="kv"><span>Adres</span><span>${o.adres}</span></div>
+    </div>
+    <div class="box"><h3>Ürünler</h3>
+      ${o.kalem.map(k=>`<div class="line-item"><img src="../${k.k}.webp" alt="">
+        <div style="flex:1"><b style="font-weight:400">${k.n}</b><div class="sub2">${k.r} · Beden ${k.b}</div></div>
+        <div class="num-cell">${TL(k.f)}</div></div>`).join('')}
+      <div class="kv" style="border-top:1px solid var(--line);margin-top:9px;padding-top:11px"><span>Kargo</span><span>Ücretsiz</span></div>
+      <div class="kv" style="font-size:17px"><span>Toplam</span><span style="color:var(--accent)">${TL(t)}</span></div>
+    </div>
+    ${o.not && o.durum !== 'iptal' ? `<div class="box"><h3>Müşteri notu</h3><div style="font-size:13.5px">${o.not}</div></div>` : ''}`;
+  el('drFt').innerHTML = o.durum === 'bekliyor'
+    ? `<button class="btn">Ödemeyi onayla ve hazırlamaya başla</button><button class="btn btn-sec">Siparişi iptal et</button>`
+    : o.durum === 'hazirlaniyor'
+    ? `<button class="btn">Kargo takip numarası gir</button><button class="btn btn-sec">Müşteriyi WhatsApp'tan ara</button>`
+    : `<button class="btn btn-sec">Sipariş fişini yazdır</button>`;
+  el('drawer').classList.add('on'); el('ovl').classList.add('on');
+  document.body.style.overflow = 'hidden';
+  el('drX').onclick = close_;
+}
+function close_(){ el('drawer').classList.remove('on'); el('ovl').classList.remove('on'); document.body.style.overflow = ''; }
+el('ovl').onclick = close_;
+document.addEventListener('keydown', e => { if(e.key === 'Escape') close_(); });
+</script>
+</body>
+</html>
