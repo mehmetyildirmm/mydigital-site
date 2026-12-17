@@ -522,6 +522,36 @@ async function tabloSiparisler(env, { baslangic, bitis } = {}) {
   };
 }
 
+/* V1 ile V2'nin alan yerleri farklı:
+ *   V1: u.barcode, u.quantity, u.salePrice, u.onSale, u.brand (metin)
+ *   V2: u.variants[0].barcode, .stock.quantity, .price.salePrice, .onSale,
+ *       u.brand.name (nesne)
+ * Bu eşleyici ikisini de doğru okur; yanlış sürümle boş tablo üretilmez.
+ */
+function urunSatiri(u) {
+  const v = Array.isArray(u.variants) && u.variants.length ? u.variants[0] : null;
+  const marka = u.brand && typeof u.brand === "object" ? u.brand.name : u.brand;
+  const gorsel = Array.isArray(u.images) && u.images.length ? u.images[0].url : null;
+  if (v) {
+    return {
+      model: u.productMainId || v.stockCode, barkod: v.barcode,
+      ad: kisalt(u.title, 70), stok: Number(v.stock?.quantity) || 0,
+      fiyat: Number(v.price?.salePrice) || 0, satista: !!v.onSale,
+      marka: marka || null, komisyon: Number(v.commission) || null,
+      kilitli: !!v.locked, arsiv: !!v.archived,
+      kategori: u.category?.name || null, gorsel,
+    };
+  }
+  return {
+    model: u.productMainId || u.stockCode, barkod: u.barcode,
+    ad: kisalt(u.title, 70), stok: Number(u.quantity) || 0,
+    fiyat: Number(u.salePrice) || 0, satista: !!u.onSale,
+    marka: marka || null, komisyon: null,
+    kilitli: !!u.locked, arsiv: !!u.archived,
+    kategori: u.categoryName || null, gorsel,
+  };
+}
+
 async function tabloStok(env) {
   const satirlar = [];
   let sayfa = 0, toplam = 0, sayfaSayisi = 1, eksik = null, okunanSurum = null;
@@ -531,21 +561,17 @@ async function tabloStok(env) {
     if (r.durum !== 200) { eksik = `ürün sayfa ${sayfa} HTTP ${r.durum}${r.hata ? " / " + r.hata : ""}`; break; }
     toplam = r.veri?.totalElements || 0;
     sayfaSayisi = r.veri?.totalPages || 1;
-    for (const u of (r.veri?.content || [])) {
-      satirlar.push({
-        model: u.productMainId || u.stockCode, barkod: u.barcode,
-        ad: kisalt(u.title, 70), stok: Number(u.quantity) || 0,
-        fiyat: Number(u.salePrice) || 0, satista: !!u.onSale,
-        marka: u.brand || null, kilitli: !!u.locked, arsiv: !!u.archived,
-      });
-    }
+    for (const u of (r.veri?.content || [])) satirlar.push(urunSatiri(u));
     sayfa++;
   }
   const satista = satirlar.filter((x) => x.satista);
   return {
     guncellenme: new Date().toISOString(),
-    kapsam: eksik ? `${satirlar.length} ürün okundu, EKSİK: ${eksik}`
-                  : `${satirlar.length} / ${toplam} ürün — tamamı`,
+    kapsam: eksik
+      ? `${satirlar.length} ürün okundu, EKSİK: ${eksik}`
+      : (okunanSurum === "v2"
+          ? `${satirlar.length} / ${toplam} ONAYLI ürün — V2 servisi yalnızca onaylı ürünleri döner`
+          : `${satirlar.length} / ${toplam} ürün — tamamı (V1)`),
     tamam: !eksik && satirlar.length >= toplam,
     surum: okunanSurum,
     toplam, satista: satista.length,
