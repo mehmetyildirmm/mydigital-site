@@ -82,10 +82,33 @@ const IZINLI_UCLAR = [
     parametreler: { size: "sayi" },
   },
   {
-    ad: "urunler",
+    /* Ürün Filtreleme V1 — 15.10.2026'dan beri kullanım dışına alınıyor,
+       günde üç kez HTTP 426 veriyor. Yedek olarak duruyor. */
+    ad: "urunler-v1",
     yontem: "GET",
     kalip: /^\/integration\/product\/sellers\/\d+\/products$/,
     parametreler: { page: "sayi", size: "sayi" },
+  },
+  {
+    /* Ürün Filtreleme V2 (onaylı) — SALT OKUNUR GET. Yazma uçları
+       (v2/products POST, *-bulk-update, price-and-inventory, archive-state,
+       unlock, DELETE) beyaz listede YOKTUR ve engellidir. */
+    ad: "urunler-v2",
+    yontem: "GET",
+    kalip: /^\/integration\/product\/sellers\/\d+\/products\/approved$/,
+    parametreler: { page: "sayi", size: "sayi", barcode: "metin", productMainId: "metin" },
+  },
+  {
+    ad: "urunler-v2-onaysiz",
+    yontem: "GET",
+    kalip: /^\/integration\/product\/sellers\/\d+\/products\/unapproved$/,
+    parametreler: { page: "sayi", size: "sayi" },
+  },
+  {
+    ad: "urun-v2-tek",
+    yontem: "GET",
+    kalip: /^\/integration\/product\/sellers\/\d+\/product\/[A-Za-z0-9._-]{1,64}$/,
+    parametreler: {},
   },
   {
     ad: "sorular",
@@ -106,6 +129,7 @@ const IZINLI_UCLAR = [
 
 function parametreGecerli(tur, deger) {
   if (tur === "sayi") return /^\d{1,20}$/.test(deger);
+  if (tur === "metin") return /^[A-Za-z0-9._-]{1,64}$/.test(deger);
   if (tur === "durumListesi") {
     const parcalar = deger.split(",");
     if (parcalar.length === 0 || parcalar.length > IZINLI_DURUMLAR.size) return false;
@@ -225,8 +249,24 @@ async function iadeler(env, { adet = 50 } = {}) {
   return tyGet(env, `${TY_BASE}/order/sellers/${S(env)}/claims?size=${Math.min(adet, 200)}`);
 }
 
-async function urunler(env, { sayfa = 0, adet = 200 } = {}) {
-  return tyGet(env, `${TY_BASE}/product/sellers/${S(env)}/products?page=${sayfa}&size=${Math.min(adet, 200)}`);
+/* Ürün okuma: önce Product V2 (onaylı ürünler), olmazsa V1'e düşer.
+ * V1 servisi 15.10.2026'dan beri günde üç kez HTTP 426 (UPGRADE_REQUIRED)
+ * veriyor; V2 bu kesintiden etkilenmiyor. İkisi de SALT OKUNUR GET.
+ * V2 yanıtı beklenmedik gelirse V1'e düşülür, böylece hiçbir veri kaybolmaz.
+ */
+async function urunler(env, { sayfa = 0, adet = 200, surum } = {}) {
+  const boyut = Math.min(adet, 200);
+  if (surum !== "v1") {
+    const r2 = await tyGet(env,
+      `${TY_GW}/product/sellers/${S(env)}/products/approved?page=${sayfa}&size=${boyut}`);
+    if (r2.durum === 200 && r2.veri && Array.isArray(r2.veri.content)) {
+      return { ...r2, surum: "v2" };
+    }
+    if (surum === "v2") return { ...r2, surum: "v2" };
+  }
+  const r1 = await tyGet(env,
+    `${TY_BASE}/product/sellers/${S(env)}/products?page=${sayfa}&size=${boyut}`);
+  return { ...r1, surum: "v1" };
 }
 
 async function sorular(env, { adet = 50 } = {}) {
@@ -484,9 +524,10 @@ async function tabloSiparisler(env, { baslangic, bitis } = {}) {
 
 async function tabloStok(env) {
   const satirlar = [];
-  let sayfa = 0, toplam = 0, sayfaSayisi = 1, eksik = null;
+  let sayfa = 0, toplam = 0, sayfaSayisi = 1, eksik = null, okunanSurum = null;
   while (sayfa < sayfaSayisi && sayfa < 8) {
     const r = await urunler(env, { sayfa, adet: 200 });
+    okunanSurum = r.surum || null;
     if (r.durum !== 200) { eksik = `ürün sayfa ${sayfa} HTTP ${r.durum}${r.hata ? " / " + r.hata : ""}`; break; }
     toplam = r.veri?.totalElements || 0;
     sayfaSayisi = r.veri?.totalPages || 1;
@@ -506,6 +547,7 @@ async function tabloStok(env) {
     kapsam: eksik ? `${satirlar.length} ürün okundu, EKSİK: ${eksik}`
                   : `${satirlar.length} / ${toplam} ürün — tamamı`,
     tamam: !eksik && satirlar.length >= toplam,
+    surum: okunanSurum,
     toplam, satista: satista.length,
     kritik: satista.filter((x) => x.stok > 0 && x.stok <= 2).length,
     stoksuz: satista.filter((x) => x.stok === 0).length,
@@ -559,8 +601,8 @@ const ARACLAR = [
     inputSchema: { type: "object", properties: { durum: { type: "string" }, baslangic: { type: "number" }, bitis: { type: "number" }, adet: { type: "number" } } } },
   { name: "trendyol_iadeler", description: "Trendyol iade/talep kayıtlarını sebepleriyle okur.",
     inputSchema: { type: "object", properties: { adet: { type: "number" } } } },
-  { name: "trendyol_urunler", description: "Ürün listesini sayfa sayfa okur (stok, fiyat, durum).",
-    inputSchema: { type: "object", properties: { sayfa: { type: "number" }, adet: { type: "number" } } } },
+  { name: "trendyol_urunler", description: "Urun listesini sayfa sayfa okur (stok, fiyat, durum). Once Product V2 onayli servisini dener, olmazsa V1e duser. surum: v1 veya v2 ile zorlanabilir.",
+    inputSchema: { type: "object", properties: { sayfa: { type: "number" }, adet: { type: "number" }, surum: { type: "string" } } } },
   { name: "trendyol_sorular", description: "Cevaplanmamış müşteri/ürün sorularını okur.",
     inputSchema: { type: "object", properties: { adet: { type: "number" } } } },
   { name: "trendyol_buybox", description: "Verilen barkodlar için buybox bilgisini okur (10'arlı gruplar).",
