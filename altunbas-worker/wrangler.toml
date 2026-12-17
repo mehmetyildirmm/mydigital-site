@@ -2,10 +2,11 @@ name = "altunbas-pazaryeri"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
-# Saatlik kontrol — Cloudflare ücretsiz planında Cron Triggers dahildir.
+# Her dakika tek merkezi tur. Hangi isin sirasi geldigine src/zamanlayici.js karar verir.
+# Cloudflare ücretsiz planında Cron Triggers dahildir.
 # Mesai dışında da çalışır; bilgisayarın açık olmasına gerek yoktur.
 [triggers]
-crons = ["17 * * * *"]
+crons = ["* * * * *"]
 
 # Durum, hata ve bildirim geçmişi burada tutulur.
 # ID'yi Cloudflare panelinde KV namespace oluşturunca alıp buraya yazacaksın.

@@ -70,3 +70,67 @@ Bana "kuruldu" de. Şunları doğrularım:
 Cloudflare ücretsiz planı: günde 100.000 istek, Cron Triggers dahil, KV günde
 100.000 okuma / 1.000 yazma. Bizim ihtiyacımız günde birkaç yüz istek.
 **Ücretli bir şey başlatılmayacak.**
+
+---
+
+## Kontrol sıklıkları ve ücretsiz plan bütçesi
+
+Cloudflare ücretsiz planda **hesap başına en fazla 5 cron tetikleyici** var.
+Bu yüzden tek bir cron (her dakika) kurulur, hangi işin sırası geldiğine
+`src/zamanlayici.js` karar verir.
+
+| İş | Hedef aralık | Simülasyonda (2 saat) | Hedef |
+|---|---|---|---|
+| Siparişler | 2 dk | 59 | 60 |
+| Müşteri soruları | 2 dk | 59 | 60 |
+| İadeler | 5 dk | 24 | 24 |
+| Kargo ve faturalar | 5 dk | 24 | 24 |
+| Stok | 10 dk | 11 | 12 |
+| Buybox | 15 dk | 8 | 8 |
+
+Hafif işler (sipariş, soru, iade, kargo) aynı turda birlikte çalışır.
+Ağır işler (stok, buybox) tek başına çalışır — alt istek ve CPU sınırı için.
+
+### Günlük bütçe
+
+| Kaynak | Kullanım | Ücretsiz sınır | Durum |
+|---|---|---|---|
+| Worker çağrısı | 1.440/gün | 100.000/gün | %1,4 |
+| Trendyol API isteği | ~2.450/gün | — | — |
+| Alt istek (tur başına) | en çok 4 | 50 | güvenli |
+| KV yazma | ~200-400/gün | **1.000/gün** | izlenmeli |
+| CPU (tur başına) | tek iş, az alan | 10 ms | güvenli |
+
+KV yazma sınırı en dar kısıt. Bu yüzden durum **sadece değiştiğinde** yazılır,
+"son kontrol" damgası 15 dakikada bir yazılır, bildirimler tekrar engelleme
+penceresine takılırsa hiç yazılmaz.
+
+### Stok ve buybox dilimleme
+
+604 ürün tek turda okunamaz (CPU ve alt istek sınırı). Her stok turunda bir
+sayfa (200 ürün), her buybox turunda 30 barkod (3 grup) okunur; sıradaki
+tur kaldığı yerden devam eder.
+
+## Bildirim önem dereceleri
+
+| Derece | Ne zaman | Tekrar susturma | Gece (23:00-08:00) |
+|---|---|---|---|
+| **ACİL** | Cevaplanmamış müşteri sorusu, yeni iade | 1 saat | **Gönderilir** |
+| **ÖNEMLİ** | Yeni sipariş, kargoya verilmemiş, faturasız | 3 saat | Sessiz |
+| **BİLGİ** | Stok azaldı, buybox'ta 2. sıra | 12 saat | Sessiz |
+
+Gece yalnızca ACİL bildirim anlık gider. Diğerleri sabaha bırakılır.
+
+## Buybox fiyat hesabı
+
+`buybox_fiyat_hesabi` aracı fiyat **önermez**, **hesaplar**:
+
+- Komisyon düşülmüş brüt katkıyı bugünkü ve hedef fiyat için ayrı hesaplar
+- Alış maliyeti verilirse net kârı ve marjı, verilmezse **net kâr hesaplamaz**
+  ve bunu açıkça yazar
+- Zararına satış olacaksa "bu fiyata inilmemeli" uyarısı verir
+- Her sonuçta şu uyarı döner: **fiyat düşürmek buybox kazanmayı garanti etmez**;
+  Trendyol sıralamayı satıcı puanı, termin süresi, iptal oranı ve kargo
+  performansına da bakarak belirler
+
+**Hiçbir fiyat değiştirilmez.** Serviste yazma yapan uç nokta yoktur.
