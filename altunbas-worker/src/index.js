@@ -422,6 +422,138 @@ async function turCalistir(env) {
 
 /* ---------- MCP (JSON-RPC over HTTP) ---------- */
 
+
+/* ---------- Panel tabloları: TAM liste, sayfalama Worker içinde ----------
+ * Panel 604 ürünün ham JSON'unu taşıyamaz. Bu işlevler sayfaları burada
+ * dolaşır ve yalnızca panelin gösterdiği alanları döndürür.
+ * ÖRNEKLEM DEĞİL: kapsam alanı kaç kaydın okunduğunu açıkça söyler.
+ */
+
+const DURUM_TR = {
+  Created: "Yeni", Picking: "Hazırlanıyor", Invoiced: "Faturalandı",
+  Shipped: "Kargoda", Delivered: "Teslim edildi", Cancelled: "İptal",
+  UnPacked: "Paket bozuldu", AtCollectionPoint: "Toplama noktasında",
+  Returned: "İade edildi", UnDelivered: "Teslim edilemedi",
+};
+
+function saatTR(ms) {
+  if (!ms) return null;
+  const d = new Date(Number(ms) + 3 * 3600 * 1000);   // +03:00
+  return String(d.getUTCHours()).padStart(2, "0") + ":" + String(d.getUTCMinutes()).padStart(2, "0");
+}
+const kisalt = (t, n) => (t ? String(t).slice(0, n) : null);
+
+async function tabloSiparisler(env, { baslangic, bitis } = {}) {
+  const satirlar = [];
+  let sayfa = 0, toplam = 0, sayfaSayisi = 1, eksik = null;
+  while (sayfa < sayfaSayisi && sayfa < 10) {
+    const p = new URLSearchParams({ size: "200", page: String(sayfa) });
+    if (baslangic) p.set("startDate", String(baslangic));
+    if (bitis) p.set("endDate", String(bitis));
+    const r = await tyGet(env, `${TY_BASE}/order/sellers/${S(env)}/orders?${p}`);
+    if (r.durum !== 200) { eksik = `sipariş sayfa ${sayfa} HTTP ${r.durum}${r.hata ? " / " + r.hata : ""}`; break; }
+    toplam = r.veri?.totalElements || 0;
+    sayfaSayisi = r.veri?.totalPages || 1;
+    for (const o of (r.veri?.content || [])) {
+      const l = (o.lines || [])[0] || {};
+      const tutar = Number(o.totalPrice) || 0;
+      const kom = Number(l.commission) || 0;
+      const komTut = Math.round(tutar * kom) / 100;
+      satirlar.push({
+        no: o.orderNumber, saat: saatTR(o.orderDate),
+        urun: kisalt(l.productName, 70),
+        adet: (o.lines || []).reduce((a, x) => a + (Number(x.quantity) || 0), 0),
+        tutar, brut: Number(o.grossAmount) || 0,
+        durum: o.status, durumTr: DURUM_TR[o.status] || o.status,
+        kargo: o.cargoProviderName || null,
+        fatura: !!(o.invoiceLink || o.invoiceNumber),
+        komisyon: kom, komisyonTutar: komTut,
+        brutKatki: Math.round((tutar - komTut) * 100) / 100,
+      });
+    }
+    sayfa++;
+  }
+  return {
+    guncellenme: new Date().toISOString(),
+    kapsam: eksik ? `${satirlar.length} sipariş okundu, EKSİK: ${eksik}`
+                  : `${satirlar.length} / ${toplam} sipariş — tamamı`,
+    tamam: !eksik && satirlar.length >= toplam,
+    toplam, eksik, satirlar,
+  };
+}
+
+async function tabloStok(env) {
+  const satirlar = [];
+  let sayfa = 0, toplam = 0, sayfaSayisi = 1, eksik = null;
+  while (sayfa < sayfaSayisi && sayfa < 8) {
+    const r = await urunler(env, { sayfa, adet: 200 });
+    if (r.durum !== 200) { eksik = `ürün sayfa ${sayfa} HTTP ${r.durum}${r.hata ? " / " + r.hata : ""}`; break; }
+    toplam = r.veri?.totalElements || 0;
+    sayfaSayisi = r.veri?.totalPages || 1;
+    for (const u of (r.veri?.content || [])) {
+      satirlar.push({
+        model: u.productMainId || u.stockCode, barkod: u.barcode,
+        ad: kisalt(u.title, 70), stok: Number(u.quantity) || 0,
+        fiyat: Number(u.salePrice) || 0, satista: !!u.onSale,
+        marka: u.brand || null, kilitli: !!u.locked, arsiv: !!u.archived,
+      });
+    }
+    sayfa++;
+  }
+  const satista = satirlar.filter((x) => x.satista);
+  return {
+    guncellenme: new Date().toISOString(),
+    kapsam: eksik ? `${satirlar.length} ürün okundu, EKSİK: ${eksik}`
+                  : `${satirlar.length} / ${toplam} ürün — tamamı`,
+    tamam: !eksik && satirlar.length >= toplam,
+    toplam, satista: satista.length,
+    kritik: satista.filter((x) => x.stok > 0 && x.stok <= 2).length,
+    stoksuz: satista.filter((x) => x.stok === 0).length,
+    eksik, satirlar,
+  };
+}
+
+async function tabloBuybox(env, { enFazla = 250 } = {}) {
+  const st = await tabloStok(env);
+  if (st.eksik && !st.satirlar.length)
+    return { guncellenme: new Date().toISOString(), eksik: st.eksik, satirlar: [] };
+  const aktif = st.satirlar.filter((x) => x.satista && x.barkod);
+  const hedef = aktif.slice(0, enFazla);
+  const fiyatlar = {}; hedef.forEach((x) => { fiyatlar[x.barkod] = x; });
+  const satirlar = []; let hataliGrup = 0;
+  /* Alt istek sınırı: her grup 1 istek. 25 grup + 4 ürün sayfası güvenli aralıkta. */
+  for (let i = 0; i < hedef.length; i += 10) {
+    const grup = hedef.slice(i, i + 10).map((x) => x.barkod);
+    const r = await tyIstek(env, `${TY_GW}/product/sellers/${S(env)}/products/buybox-information`,
+      { yontem: "POST", govde: { barcodes: grup } });
+    if (r.durum !== 200) { hataliGrup++; continue; }
+    for (const b of (r.veri?.buyboxInfo || [])) {
+      const u = fiyatlar[b.barcode] || {};
+      const bizim = Number(u.fiyat) || null;
+      const bb = Number(b.buyboxPrice) || null;
+      satirlar.push({
+        barkod: b.barcode, ad: u.ad || null, bizim, buybox: bb,
+        sira: Number(b.buyboxOrder) || null,
+        fark: bizim !== null && bb !== null ? Math.round((bizim - bb) * 100) / 100 : null,
+        farkYuzde: bizim !== null && bb ? Math.round((bizim - bb) / bb * 1000) / 10 : null,
+        ikinciFiyat: b.secondBuyboxPrice ?? null,
+        cokSatici: !!b.hasMultipleSeller,
+      });
+    }
+    if (i + 10 < hedef.length) await new Promise((x) => setTimeout(x, 300));
+  }
+  return {
+    guncellenme: new Date().toISOString(),
+    kapsam: `${satirlar.length} / ${aktif.length} satıştaki ürün okundu`
+          + (hataliGrup ? ` — ${hataliGrup} grup HATA verdi` : "")
+          + (aktif.length > enFazla ? ` (ilk ${enFazla} ile sınırlandı)` : ""),
+    tamam: hataliGrup === 0 && satirlar.length >= Math.min(aktif.length, enFazla),
+    aktifUrun: aktif.length, okunan: satirlar.length, hataliGrup,
+    bizde: satirlar.filter((x) => x.sira === 1).length,
+    satirlar,
+  };
+}
+
 const ARACLAR = [
   { name: "trendyol_siparisler", description: "Trendyol siparişlerini okur. durum: Created, Picking, Invoiced, Shipped, Delivered, Cancelled. baslangic/bitis: epoch ms.",
     inputSchema: { type: "object", properties: { durum: { type: "string" }, baslangic: { type: "number" }, bitis: { type: "number" }, adet: { type: "number" } } } },
@@ -435,6 +567,12 @@ const ARACLAR = [
     inputSchema: { type: "object", properties: { barkodlar: { type: "array", items: { type: "string" } } }, required: ["barkodlar"] } },
   { name: "buybox_fiyat_hesabi", description: "Buybox icin fiyat dusurmenin brut ve net kar etkisini hesaplar. Alis maliyeti verilmezse net kar HESAPLANMAZ. Fiyat degistirmez, sadece hesaplar.",
     inputSchema: { type: "object", properties: { bizimFiyat: { type: "number" }, buyboxFiyat: { type: "number" }, komisyonOrani: { type: "number" }, alisMaliyeti: { type: "number" }, kargoMaliyeti: { type: "number" } }, required: ["bizimFiyat","buyboxFiyat","komisyonOrani"] } },
+  { name: "tablo_siparisler", description: "Panel icin TAM siparis tablosu. Sayfalama Worker icinde doner, ozet satirlar dondurur. kapsam alani kac kaydin okundugunu soyler.",
+    inputSchema: { type: "object", properties: { baslangic: { type: "number" }, bitis: { type: "number" } } } },
+  { name: "tablo_stok", description: "Panel icin TAM urun/stok tablosu. 604 urunun tamami sayfa sayfa okunur, ozet satirlar doner.",
+    inputSchema: { type: "object", properties: {} } },
+  { name: "tablo_buybox", description: "Panel icin buybox tablosu: satistaki TUM urunler 10'arli gruplarla okunur. kapsam alani kac urun okundugunu soyler.",
+    inputSchema: { type: "object", properties: { enFazla: { type: "number" } } } },
   { name: "sistem_durumu", description: "Bağlantı durumu, son başarılı kontrol, hata kayıtları ve bildirim geçmişi.",
     inputSchema: { type: "object", properties: {} } },
 ];
@@ -447,6 +585,9 @@ async function aracCalistir(env, ad, args = {}) {
     case "trendyol_sorular": return sorular(env, args);
     case "trendyol_buybox": return buybox(env, args);
     case "buybox_fiyat_hesabi": return buyboxDegerlendir(args);
+    case "tablo_siparisler": return tabloSiparisler(env, args);
+    case "tablo_stok": return tabloStok(env);
+    case "tablo_buybox": return tabloBuybox(env, args);
     case "sistem_durumu": return saglik(env);
     default: return { hata: `bilinmeyen araç: ${ad}` };
   }
