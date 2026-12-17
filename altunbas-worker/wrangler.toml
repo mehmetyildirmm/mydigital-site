@@ -9,10 +9,10 @@ compatibility_date = "2026-12-01"
 crons = ["* * * * *"]
 
 # Durum, hata ve bildirim geçmişi burada tutulur.
-# ID'yi Cloudflare panelinde KV namespace oluşturunca alıp buraya yazacaksın.
+# Namespace: altunbas-durum
 [[kv_namespaces]]
 binding = "DURUM"
-id = "BURAYA_KV_NAMESPACE_ID"
+id = "9d162aa89edf4227b9bf60d846d991ef"
 
 # Gizli bilgiler BURAYA YAZILMAZ. Cloudflare panelinden Secret olarak girilir:
 #   TY_SELLER_ID, TY_API_KEY, TY_API_SECRET, MCP_TOKEN
