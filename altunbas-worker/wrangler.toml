@@ -1,0 +1,21 @@
+name = "altunbas-pazaryeri"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Saatlik kontrol — Cloudflare ücretsiz planında Cron Triggers dahildir.
+# Mesai dışında da çalışır; bilgisayarın açık olmasına gerek yoktur.
+[triggers]
+crons = ["17 * * * *"]
+
+# Durum, hata ve bildirim geçmişi burada tutulur.
+# ID'yi Cloudflare panelinde KV namespace oluşturunca alıp buraya yazacaksın.
+[[kv_namespaces]]
+binding = "DURUM"
+id = "BURAYA_KV_NAMESPACE_ID"
+
+# Gizli bilgiler BURAYA YAZILMAZ. Cloudflare panelinden Secret olarak girilir:
+#   TY_SELLER_ID, TY_API_KEY, TY_API_SECRET, MCP_TOKEN
+#   (Hepsiburada gelince: HB_MERCHANT_ID, HB_USER, HB_PASS)
+[vars]
+# Burada sadece gizli olmayan ayarlar durabilir.
+SURUM = "1.0.0"
