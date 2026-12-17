@@ -256,9 +256,13 @@ async function iadeler(env, { adet = 50 } = {}) {
  */
 async function urunler(env, { sayfa = 0, adet = 200, surum } = {}) {
   const boyut = Math.min(adet, 200);
+  /* CANLI TESTTE ÖLÇÜLDÜ (17.12.2026): V2 servisi size=200'ü kabul etmiyor,
+     size=100 ve size=50 çalışıyor. 200 istendiğinde sessizce V1'e düşülüyordu
+     ve V1 de günde üç kez 426 verdiği için stok işi boşa gidiyordu. */
+  const v2Boyut = Math.min(boyut, 100);
   if (surum !== "v1") {
     const r2 = await tyGet(env,
-      `${TY_GW}/product/sellers/${S(env)}/products/approved?page=${sayfa}&size=${boyut}`);
+      `${TY_GW}/product/sellers/${S(env)}/products/approved?page=${sayfa}&size=${v2Boyut}`);
     if (r2.durum === 200 && r2.veri && Array.isArray(r2.veri.content)) {
       return { ...r2, surum: "v2" };
     }
@@ -389,7 +393,7 @@ async function isKargoFatura(env, d) {
 async function isStok(env, d) {
   /* 604 ürün tek turda okunmaz (CPU + alt istek sınırı). Her turda bir sayfa. */
   const sayfa = (d.stokSayfa || 0);
-  const r = await urunler(env, { sayfa, adet: 200 });
+  const r = await urunler(env, { sayfa, adet: 100 });
   if (r.durum !== 200) throw new Error(`urun HTTP ${r.durum}${r.hata ? " / " + r.hata : ""}`);
   const c = r.veri?.content || [];
   const az = c.filter((p) => p.onSale && (p.quantity || 0) > 0 && (p.quantity || 0) <= 2).length;
@@ -555,8 +559,8 @@ function urunSatiri(u) {
 async function tabloStok(env) {
   const satirlar = [];
   let sayfa = 0, toplam = 0, sayfaSayisi = 1, eksik = null, okunanSurum = null;
-  while (sayfa < sayfaSayisi && sayfa < 8) {
-    const r = await urunler(env, { sayfa, adet: 200 });
+  while (sayfa < sayfaSayisi && sayfa < 14) {
+    const r = await urunler(env, { sayfa, adet: 100 });
     okunanSurum = r.surum || null;
     if (r.durum !== 200) { eksik = `ürün sayfa ${sayfa} HTTP ${r.durum}${r.hata ? " / " + r.hata : ""}`; break; }
     toplam = r.veri?.totalElements || 0;
