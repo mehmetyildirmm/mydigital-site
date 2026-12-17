@@ -11,8 +11,8 @@
  * Güvenlik:
  *   - API anahtarları Cloudflare Secrets'ta durur, kodda YOKTUR.
  *   - Her istek MCP_TOKEN ile doğrulanır; token yoksa 401.
- *   - Yazma yapan hiçbir uç nokta yoktur. Sadece GET istekleri yapılır.
- *     YAZMA_YASAK listesi ek güvenlik olarak isteği de engeller.
+ *   - Yazma yapan hiçbir uç nokta yoktur. IZINLI_UCLAR beyaz listesi dışındaki
+ *     her adres, yöntem, parametre ve gövde baştan reddedilir (varsayılan: reddet).
  */
 
 import { ARALIKLAR, sirasiGelenler, ONEM, bildirimGonderilsinMi, buyboxDegerlendir } from "./zamanlayici.js";
@@ -52,25 +52,145 @@ function tyBasliklar(env) {
   };
 }
 
-/* Sadece okuma: yazma ihtimali olan yol parçaları baştan reddedilir. */
-const YAZMA_YASAK = [
-  "price-and-inventory", "v2/products", "stock", "update", "create",
-  "cancel", "approve", "reject", "invoice-links", "shipment",
+/* ---------- Güvenlik kapısı: BEYAZ LİSTE ----------
+ * Varsayılan REDDET. Sadece aşağıda tek tek tanımlanmış salt-okunur uç
+ * noktalar ve HTTP yöntemleri geçer. Listede olmayan her adres, her yöntem,
+ * her sorgu parametresi ve her durum değeri reddedilir.
+ * Yasak kelime araması YOK: "Created" gibi geçerli bir sipariş durumu
+ * artık okuma sorgusunu engellemez, çünkü durum değerleri de beyaz listede.
+ */
+
+const IZINLI_SUNUCULAR = new Set(["api.trendyol.com", "apigw.trendyol.com"]);
+
+/* Sipariş durumu olarak kabul edilen değerler (Trendyol paket durumları). */
+const IZINLI_DURUMLAR = new Set([
+  "Created", "Picking", "Invoiced", "Shipped", "Delivered",
+  "Cancelled", "UnPacked", "AtCollectionPoint", "Returned", "UnDelivered",
+]);
+
+const IZINLI_UCLAR = [
+  {
+    ad: "siparisler",
+    yontem: "GET",
+    kalip: /^\/integration\/order\/sellers\/\d+\/orders$/,
+    parametreler: { size: "sayi", status: "durumListesi", startDate: "sayi", endDate: "sayi" },
+  },
+  {
+    ad: "iadeler",
+    yontem: "GET",
+    kalip: /^\/integration\/order\/sellers\/\d+\/claims$/,
+    parametreler: { size: "sayi" },
+  },
+  {
+    ad: "urunler",
+    yontem: "GET",
+    kalip: /^\/integration\/product\/sellers\/\d+\/products$/,
+    parametreler: { page: "sayi", size: "sayi" },
+  },
+  {
+    ad: "sorular",
+    yontem: "GET",
+    kalip: /^\/integration\/qna\/sellers\/\d+\/questions\/filter$/,
+    parametreler: { size: "sayi" },
+  },
+  {
+    ad: "buybox",
+    yontem: "POST",
+    /* Okuma amaçlı tek POST. Gövdesi yalnızca barkod listesi olabilir;
+       govdeDenetle bunu ayrıca doğrular. Fiyat/stok alanı içeremez. */
+    kalip: /^\/integration\/product\/sellers\/\d+\/products\/buybox-information$/,
+    parametreler: {},
+    govde: "barkodListesi",
+  },
 ];
 
-async function tyGet(env, url) {
-  const yol = url.toLowerCase();
-  for (const yasak of YAZMA_YASAK) {
-    if (yol.includes(yasak)) {
-      return { hata: `Yazma ihtimali olan uç nokta engellendi: ${yasak}` };
-    }
+function parametreGecerli(tur, deger) {
+  if (tur === "sayi") return /^\d{1,20}$/.test(deger);
+  if (tur === "durumListesi") {
+    const parcalar = deger.split(",");
+    if (parcalar.length === 0 || parcalar.length > IZINLI_DURUMLAR.size) return false;
+    return parcalar.every((p) => IZINLI_DURUMLAR.has(p.trim()));
   }
-  const r = await fetch(url, { method: "GET", headers: tyBasliklar(env) });
-  const metin = await r.text();
-  let veri = null;
-  try { veri = JSON.parse(metin); } catch { /* json degil */ }
-  return { durum: r.status, veri, ham: veri ? null : metin.slice(0, 400) };
+  return false;
 }
+
+/* Buybox gövdesi: sadece {barcodes: [...]} olabilir, başka alan olamaz. */
+function govdeDenetle(tur, govde) {
+  if (tur !== "barkodListesi") return "gövde türü tanınmıyor";
+  if (!govde || typeof govde !== "object" || Array.isArray(govde)) return "gövde nesne değil";
+  const anahtarlar = Object.keys(govde);
+  if (anahtarlar.length !== 1 || anahtarlar[0] !== "barcodes") return "gövdede yalnızca barcodes olabilir";
+  const b = govde.barcodes;
+  if (!Array.isArray(b) || b.length === 0 || b.length > 10) return "barcodes 1-10 öğelik dizi olmalı";
+  if (!b.every((x) => typeof x === "string" && /^[A-Za-z0-9._-]{1,64}$/.test(x))) return "barkod biçimi geçersiz";
+  return null;
+}
+
+/* Tek kapı: her Trendyol isteği buradan geçer. */
+function kapiDenetle(url, yontem, govde) {
+  let u;
+  try { u = new URL(url); } catch { return { hata: "adres çözümlenemedi" }; }
+  if (u.protocol !== "https:") return { hata: "yalnızca https" };
+  if (!IZINLI_SUNUCULAR.has(u.hostname)) return { hata: `sunucu izinli değil: ${u.hostname}` };
+
+  const uc = IZINLI_UCLAR.find((x) => x.yontem === yontem && x.kalip.test(u.pathname));
+  if (!uc) return { hata: `izin verilmeyen uç nokta veya yöntem: ${yontem} ${u.pathname}` };
+
+  for (const [ad, deger] of u.searchParams.entries()) {
+    const tur = uc.parametreler[ad];
+    if (!tur) return { hata: `izin verilmeyen parametre: ${ad}` };
+    if (!parametreGecerli(tur, deger)) return { hata: `parametre değeri geçersiz: ${ad}` };
+  }
+
+  if (uc.govde) {
+    const g = govdeDenetle(uc.govde, govde);
+    if (g) return { hata: `gövde reddedildi: ${g}` };
+  } else if (govde !== undefined) {
+    return { hata: "bu uç nokta gövde kabul etmez" };
+  }
+
+  return { uc: uc.ad };
+}
+
+/* ---------- Geçici hata için yeniden deneme ----------
+ * Trendyol ara sıra 426/429/5xx döndürüyor (ağ geçidi kaynaklı).
+ * Sadece GET yeniden denenir (POST tekrarlanmaz). En fazla 2 ek deneme,
+ * aradaki bekleme artar. API limitlerini zorlamamak için toplam 3 isteği aşmaz.
+ */
+const GECICI_KODLAR = new Set([426, 429, 500, 502, 503, 504]);
+const BEKLEMELER = [600, 1500];
+
+async function tyIstek(env, url, { yontem = "GET", govde } = {}) {
+  const izin = kapiDenetle(url, yontem, govde);
+  if (izin.hata) return { hata: izin.hata, engellendi: true };
+
+  const basliklar = govde === undefined
+    ? tyBasliklar(env)
+    : { ...tyBasliklar(env), "content-type": "application/json" };
+  const secenek = { method: yontem, headers: basliklar };
+  if (govde !== undefined) secenek.body = JSON.stringify(govde);
+
+  let son = null;
+  const toplam = yontem === "GET" ? BEKLEMELER.length + 1 : 1;
+  for (let deneme = 0; deneme < toplam; deneme++) {
+    if (deneme > 0) await new Promise((x) => setTimeout(x, BEKLEMELER[deneme - 1]));
+    let r;
+    try {
+      r = await fetch(url, secenek);
+    } catch (e) {
+      son = { durum: 0, veri: null, ham: String(e).slice(0, 200), deneme: deneme + 1 };
+      continue;
+    }
+    const metin = await r.text();
+    let veri = null;
+    try { veri = JSON.parse(metin); } catch { /* json degil */ }
+    son = { durum: r.status, veri, ham: veri ? null : metin.slice(0, 400), deneme: deneme + 1 };
+    if (!GECICI_KODLAR.has(r.status)) return son;
+  }
+  return { ...son, geciciHata: true };
+}
+
+const tyGet = (env, url) => tyIstek(env, url, { yontem: "GET" });
 
 /* ---------- KV: durum, hata ve bildirim geçmişi ---------- */
 
@@ -127,16 +247,11 @@ async function sorular(env, { adet = 50 } = {}) {
 async function buybox(env, { barkodlar = [] } = {}) {
   // Trendyol buybox servisi barkodları gruplar halinde ister (10'ar).
   const sonuc = [];
-  const basliklar = { ...tyBasliklar(env), "content-type": "application/json" };
   for (let i = 0; i < barkodlar.length; i += 10) {
     const grup = barkodlar.slice(i, i + 10);
-    const r = await fetch(
-      `${TY_GW}/product/sellers/${S(env)}/products/buybox-information`,
-      { method: "POST", headers: basliklar, body: JSON.stringify({ barcodes: grup }) }
-    );
-    const t = await r.text();
-    let v = null; try { v = JSON.parse(t); } catch {}
-    sonuc.push({ grup, durum: r.status, veri: v, ham: v ? null : t.slice(0, 300) });
+    const r = await tyIstek(env, `${TY_GW}/product/sellers/${S(env)}/products/buybox-information`,
+      { yontem: "POST", govde: { barcodes: grup } });
+    sonuc.push({ grup, durum: r.durum, veri: r.veri, ham: r.ham, hata: r.hata });
     if (i + 10 < barkodlar.length) await new Promise((x) => setTimeout(x, 350));
   }
   return { gruplar: sonuc };
@@ -221,7 +336,7 @@ async function isIadeler(env, d) {
 
 async function isKargoFatura(env, d) {
   const r = await siparisler(env, { durum: "Created,Picking", adet: 100 });
-  if (r.durum !== 200) throw new Error(`kargo HTTP ${r.durum}`);
+  if (r.durum !== 200) throw new Error(`kargo HTTP ${r.durum}${r.hata ? " / " + r.hata : ""}`);
   const c = r.veri?.content || [];
   const faturasiz = c.filter((o) => !o.invoiceLink && !o.invoiceNumber).length;
   d.kargoyaVerilmemis = c.length; d.faturasiz = faturasiz;
@@ -235,7 +350,7 @@ async function isStok(env, d) {
   /* 604 ürün tek turda okunmaz (CPU + alt istek sınırı). Her turda bir sayfa. */
   const sayfa = (d.stokSayfa || 0);
   const r = await urunler(env, { sayfa, adet: 200 });
-  if (r.durum !== 200) throw new Error(`urun HTTP ${r.durum}`);
+  if (r.durum !== 200) throw new Error(`urun HTTP ${r.durum}${r.hata ? " / " + r.hata : ""}`);
   const c = r.veri?.content || [];
   const az = c.filter((p) => p.onSale && (p.quantity || 0) > 0 && (p.quantity || 0) <= 2).length;
   d.stokAzSayfa = { ...(d.stokAzSayfa || {}), [sayfa]: az };
