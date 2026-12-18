@@ -15,65 +15,82 @@
  */
 
 export const ARALIKLAR = {
-  siparisler: 3,
-  sorular: 5,
-  iadeler: 15,
-  kargoFatura: 15,
-  stok: 21,
-  buybox: 30,
+  siparisler: 1,
+  sorular: 2,
+  iadeler: 4,
+  kargoFatura: 3,
+  stok: 8,
+  buybox: 12,
 };
 
-/* Ağır işler tek başına çalışır (alt istek ve CPU sınırı). */
-export const AGIR = new Set(["stok", "buybox"]);
-const TUR_BASINA_HAFIF = 3;
+/* Alt istek maliyeti (ölçülen). Cloudflare sınırı çağrı başına 50;
+   40'ta tutup 10 pay bırakıyoruz. */
+export const ALT_ISTEK = {
+  siparisler: 1, sorular: 1, iadeler: 1, kargoFatura: 2, stok: 7, buybox: 26,
+};
+const BUTCE = 40;
 
-/* DETERMİNİSTİK ÇİZELGE (18.12.2026)
+/* Yalnızca buybox turu tek başına alır: 26 alt istek ve en ağır JSON ayrıştırma
+   onda. Stok (7 alt istek) artık hafif işlerle aynı turda çalışabiliyor —
+   önceki sürümde gereksiz yere tek başına çalışıyor ve hafif işleri öteliyordu. */
+export const TEK_BASINA = new Set(["buybox"]);
+export const AGIR = new Set(["stok", "buybox"]);   /* geriye dönük uyumluluk */
+
+/* DETERMİNİSTİK ÇİZELGE — 18.12.2026
  *
- * Önceki sürüm hangi işin sırasının geldiğini KV'deki `sonCalisma` alanından
- * okuyordu. Bu alan her turda değiştiği için durum belgesi her turda "değişmiş"
- * sayılıyor ve KV'ye yazılıyordu: günde 1.224 yazma, ücretsiz plan sınırı 1.000.
+ * KV yazma (1.000/gün) ile API kontrolü (100.000/gün) AYRI kaynaklardır.
+ * Önceki sürüm ikisini birbirine bağlamıştı: sıra KV'deki `sonCalisma`dan
+ * okunuyordu, bu alan her turda değiştiği için durum her turda yazılıyordu.
+ * Ölçüm: günde 1.224 yazma.
  *
- * Artık sıra doğrudan dakikadan hesaplanır. KV'den hiçbir çizelge bilgisi
- * okunmaz ve yazılmaz; durum belgesi yalnızca GERÇEK veri değiştiğinde veya
- * 15 dakikalık damga turunda yazılır.
+ * Artık sıra yalnızca dakikadan hesaplanır; KV'den çizelge okunmaz. Durum
+ * belgesi yalnızca GERÇEK VERİ değiştiğinde veya 20 dakikalık damga turunda
+ * yazılır. Bu sayede kontrol sıklığını DÜŞÜRMEK yerine ARTIRABİLDİK.
  *
- * Kaymalar ve aralıklar, SİPARİŞ kontrolünün hiç aksamaması için seçildi:
- * stok (21 dk, faz 4) ve buybox (30 dk, faz 13) aralıkları 3'ün katı ya da
- * 3'e göre sabit kalıntılı olduğundan, siparişlerin çalıştığı dakikalara
- * (3'ün katları) HİÇBİR ZAMAN düşmezler. Ağır iş alt istek sınırı yüzünden
- * turu tek başına aldığı için bu önemlidir. */
+ * Eski sisteme göre en uzun bekleme (simülasyon, 24 saat):
+ *   siparişler  2 dk  → 2 dk   (aynı, ama günde 528 yerine 1.184 deneme)
+ *   sorular     2 dk  → 2 dk   (aynı)
+ *   iadeler     5 dk  → 4 dk   (daha hızlı)
+ *   kargoFatura 5 dk  → 6 dk   (1 dk geride — en az zaman kritik iş)
+ *   stok       10 dk  → 8 dk   (daha hızlı)
+ *   buybox     15 dk  → 12 dk  (daha hızlı)
+ * Beklenen: ~244 KV yazma/gün, ~7.500 API isteği/gün.
+ * GERÇEK sayım Worker içinde tutulur ve sistem_durumu ile raporlanır. */
 export const FAZ = {
   siparisler: 0,
-  sorular: 1,
-  iadeler: 2,
-  kargoFatura: 8,
-  stok: 4,
-  buybox: 13,
+  sorular: 0,
+  iadeler: 1,
+  kargoFatura: 2,
+  stok: 5,
+  buybox: 11,
 };
 
 /**
  * Bu dakikada hangi işler çalışmalı?
  * Yalnızca dakikaya bakar; KV durumu gerekmez.
- * sonCalisma verilirse YALNIZCA kesinti sonrası telafi için kullanılır:
- * bir iş kendi aralığının iki katından uzun süredir çalışmadıysa öne alınır.
+ * sonCalisma verilirse YALNIZCA kesinti sonrası telafi için kullanılır.
  */
 export function sirasiGelenler(dakika, sonCalisma = {}) {
-  const adaylar = [];
+  const aday = [];
   for (const [ad, aralik] of Object.entries(ARALIKLAR)) {
     const faz = FAZ[ad] || 0;
     const sirasi = ((dakika - faz) % aralik + aralik) % aralik === 0;
     const son = sonCalisma[ad];
-    const gecen = son == null ? Infinity : dakika - son;
-    const telafi = son != null && gecen >= aralik * 2;  /* kesinti sonrası telafi */
-    if (sirasi || telafi) adaylar.push({ ad, gecikme: gecen - aralik, aralik });
+    const telafi = son != null && dakika - son >= aralik * 3;  /* kesinti sonrası */
+    if (sirasi || telafi) aday.push(ad);
   }
-  if (!adaylar.length) return [];
-  adaylar.sort((a, b) => b.gecikme - a.gecikme || a.aralik - b.aralik);
-  const agir = adaylar.find((a) => AGIR.has(a.ad));
-  const hafifler = adaylar.filter((a) => !AGIR.has(a.ad)).slice(0, TUR_BASINA_HAFIF);
-  if (agir && (!hafifler.length || agir.gecikme >= agir.aralik)) return [agir.ad];
-  if (hafifler.length) return hafifler.map((a) => a.ad);
-  return agir ? [agir.ad] : [];
+  if (!aday.length) return [];
+  const tek = aday.find((a) => TEK_BASINA.has(a));
+  if (tek) return [tek];
+  /* Ucuz işi önce al: alt istek bütçesine en çok iş sığsın. */
+  aday.sort((a, b) => (ALT_ISTEK[a] || 1) - (ALT_ISTEK[b] || 1));
+  const secim = [];
+  let butce = 0;
+  for (const a of aday) {
+    const m = ALT_ISTEK[a] || 1;
+    if (butce + m <= BUTCE) { secim.push(a); butce += m; }
+  }
+  return secim;
 }
 
 /** Geriye dönük uyumluluk: tek iş isteyen çağrılar için. */

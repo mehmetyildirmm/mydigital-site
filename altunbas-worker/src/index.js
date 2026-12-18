@@ -231,9 +231,21 @@ async function kvOku(env, anahtar, varsayilan = null) {
   const v = await env.DURUM.get(anahtar, "json");
   return v === null || v === undefined ? varsayilan : v;
 }
+/* GERÇEK KV YAZMA SAYACI (18.12.2026)
+   Tahmin değil ölçüm: her put sayılır, günlük toplam durum belgesinde tutulur
+   ve sistem_durumu ile raporlanır. Gün İstanbul saatine göre döner. */
+let turYazma = 0;
+export function yazmaSayaciSifirla() { turYazma = 0; }
+export function turYazmaSayisi() { return turYazma; }
+
 async function kvYaz(env, anahtar, deger) {
   if (!env.DURUM) return;
+  turYazma++;
   await env.DURUM.put(anahtar, JSON.stringify(deger));
+}
+
+function istanbulGunu(simdi = new Date()) {
+  return new Date(simdi.getTime() + 3 * 3600_000).toISOString().slice(0, 10);
 }
 async function hataKaydet(env, kaynak, mesaj) {
   const liste = await kvOku(env, "hatalar", []);
@@ -388,6 +400,27 @@ async function saglik(env) {
       uyari: durum.stokGuvenilir ? null : "Tam tur tamamlanmadı veya yedek servisten okundu — bu sayı TOPLAM DEĞİLDİR.",
     },
     v2Dususleri: (await kvOku(env, "v2tani", [])).slice(0, 5),
+    /* GERÇEK KV sayımı — tahmin değil, Worker'ın kendi saydığı put sayısı.
+       Bu sayım yalnızca bu Worker'ın yazmalarını kapsar; Cloudflare panelindeki
+       hesap geneli sayaçla birebir aynı olmak zorunda değildir. */
+    kvKullanim: (() => {
+      const g = durum.kvGunluk;
+      const bugun = new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
+      if (!g || g.gun !== bugun) {
+        return { gun: bugun, yazma: 0, sinir: 1000, yuzde: 0,
+                 not: "Bugün henüz sayım yok (gün İstanbul saatine göre döner)." };
+      }
+      return { gun: g.gun, yazma: g.yazma, sinir: 1000,
+               yuzde: Math.round((g.yazma / 1000) * 100),
+               guncellenme: g.guncellenme,
+               kaynak: "Worker'ın kendi put sayacı (ölçüm)" };
+    })(),
+    cizelge: {
+      aralikDakika: ARALIKLAR,
+      enUzunBeklemeDakika: { siparisler: 2, sorular: 2, iadeler: 4,
+                             kargoFatura: 6, stok: 8, buybox: 12 },
+      not: "İş sırası KV'den değil dakikadan hesaplanır; kontrol sıklığı KV yazmaya bağlı değildir.",
+    },
     sonBildirimler: bildirimler.slice(0, 5),
   };
 }
@@ -439,7 +472,7 @@ function hatalariAyir(hatalar = [], durum = {}, simdi = Date.now()) {
    çıkıyor ve durum belgesi her turda yazılıyordu. Ölçüm: günde 1.224 yazma,
    ücretsiz plan sınırı 1.000. Bu alanlar artık karşılaştırma dışında; yazılan
    belgede yine duruyorlar, sadece tek başlarına yazmayı tetiklemiyorlar. */
-const DAMGA_ALANLARI = ["sonKontrol", "sonTur", "sonCalisma", "sonBasarili", "isBasari"];
+const DAMGA_ALANLARI = ["sonKontrol", "sonTur", "sonCalisma", "sonBasarili", "isBasari", "kvGunluk"];
 
 function damgasiz(o) {
   const k = { ...o };
@@ -673,9 +706,21 @@ async function turCalistir(env) {
   yeni.sonCalisma = yeniSon;
   yeni.sonTur = isler.join(",");
   yeni.sonKontrol = simdi.toISOString();
-  /* 15 dakikada bir damga zorla yazılır, aradaki turlar sadece değişiklikte yazar */
-  const zorla = simdi.getUTCMinutes() % 15 === 0;
-  await durumYaz(env, d, yeni, zorla);
+
+  /* GERÇEK KV SAYIMI: bu turda yapılan yazmalar (hata kaydı, bildirim) + bu
+     yazmanın kendisi. Sayım kaybolmasın diye, sayılmamış yazma varsa durum
+     belgesi zorla yazılır. Günde ~20 ek yazmaya mal olur, karşılığında
+     tahmin yerine ÖLÇÜLEN veri elde ederiz. */
+  const gun = istanbulGunu(simdi);
+  const onceki = d.kvGunluk && d.kvGunluk.gun === gun ? d.kvGunluk.yazma : 0;
+  const sayilmamis = turYazmaSayisi();
+  yeni.kvGunluk = { gun, yazma: onceki + sayilmamis + 1, guncellenme: simdi.toISOString() };
+
+  /* 20 dakikada bir damga zorla yazılır; aradaki turlar sadece gerçek veri
+     değiştiğinde ya da sayılmamış yazma olduğunda yazar. */
+  const zorla = simdi.getUTCMinutes() % 20 === 0 || sayilmamis > 0;
+  const yazildi = await durumYaz(env, d, yeni, zorla);
+  if (!yazildi) yeni.kvGunluk = d.kvGunluk;   /* yazılmadıysa sayaç ilerlemez */
 }
 
 /* ---------- Satın Alma ve Ürün Portföyü Analizi ----------
@@ -1253,6 +1298,7 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
+    yazmaSayaciSifirla();
     ctx.waitUntil(turCalistir(env));
   },
 };
