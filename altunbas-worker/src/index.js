@@ -360,7 +360,7 @@ async function medyaDurum(env) {
     izinliOnekler: MEDYA_IZINLI_ONEKLER,
     not: "Yazma ve silme ucu YOKTUR. Herkese acik erisim ve r2.dev YOKTUR.",
   };
-  const onbellek = await kvOku(env, "medya:envanter", null);
+  const onbellek = await kvOku(env, "medya:envanter2", null);
   if (onbellek && Date.now() - new Date(onbellek.zaman).getTime() < 15 * 60_000) {
     return { ...taban, envanter: { ...onbellek, onbellekten: true } };
   }
@@ -404,7 +404,7 @@ async function medyaDurum(env) {
     } catch (e) {
       env2.baglantiTesti = { sonuc: "HATA", sebep: String(e && e.message || e).slice(0, 120) };
     }
-    await kvYaz(env, "medya:envanter", env2);
+    await kvYaz(env, "medya:envanter2", env2);
     return { ...taban, envanter: { ...env2, onbellekten: false } };
   } catch (e) {
     return { ...taban, envanter: { hata: String(e && e.message || e).slice(0, 160) } };
