@@ -663,6 +663,177 @@ async function turCalistir(env) {
   await durumYaz(env, d, yeni, zorla);
 }
 
+/* ---------- Satın Alma ve Ürün Portföyü Analizi ----------
+ * Stok (varyant bazında), buybox ve satış hızını TEK yerde birleştirir.
+ * Panelin ve satın alma raporlarının kaynağı budur.
+ *
+ * KAPSAM DÜRÜSTLÜĞÜ: her bölümün kendi kapsamı ve "tamam" bayrağı taşınır.
+ * Eksik bir bölüm varsa sonuç EKSİK işaretlenir; sayılar toplam gibi sunulmaz.
+ *
+ * ELDE OLMAYAN VERİLER (bilerek boş): alış maliyeti, kargo gideri, gerçek net
+ * kârlılık, yorum/favori/puan sayıları, Hepsiburada canlı rakip fiyatı, Akakçe.
+ * Bunlar uydurulmaz; eksikNedenleri alanında neden eksik oldukları yazılır.
+ */
+async function satisHizi(env, { gun = 90 } = {}) {
+  const bitis = Date.now();
+  const baslangic = bitis - gun * 86400000;
+  const t = await tabloSiparisler(env, { baslangic, bitis });
+  const sayac = {};          /* barkod -> {adet, ciro, sonSatis} */
+  for (const o of (t.satirlar || [])) {
+    /* İptal ve iade edilenler satış sayılmaz. */
+    if (o.durum === "Cancelled" || o.durum === "Returned") continue;
+    for (const b of (o.barkodlar || [])) {
+      const k = sayac[b.barkod] || { adet: 0, ciro: 0, sonSatis: null };
+      k.adet += Number(b.adet) || 0;
+      k.ciro += Number(b.tutar) || 0;
+      if (!k.sonSatis || o.siparisDamga > k.sonSatis) k.sonSatis = o.siparisDamga;
+      sayac[b.barkod] = k;
+    }
+  }
+  return { gun, kapsam: t.kapsam, tamam: t.tamam, siparisSayisi: (t.satirlar || []).length, sayac };
+}
+
+const ONCELIK = {
+  1: "1 - ACİL", 2: "2 - YÜKSEK", 3: "3 - ORTA", 4: "4 - DÜŞÜK", 5: "5 - ALMA",
+};
+
+async function tabloAnaliz(env, { satisGun = 30, dilim = null, dilimBoyu = 120, satirsiz = false } = {}) {
+  /* ALT İSTEK BÜTÇESİ (Cloudflare: çağrı başına 50)
+     stok 6 sayfa + buybox 25 grup + satış (14 günlük dilim başına ~1) = güvenli.
+     satisGun büyüdükçe dilim sayısı artar; 56 gün üstü bütçeyi zorlar. */
+  const st = await tabloStok(env);
+  const bb = await tabloBuybox(env, { enFazla: 250, hazirStok: st });
+  const sh = await satisHizi(env, { gun: Math.min(satisGun, 56) });
+
+  const bbHarita = {};
+  for (const r of (bb.satirlar || [])) bbHarita[r.barkod] = r;
+
+  const satirlar = [];
+  for (const u of (st.satirlar || [])) {
+    const b = bbHarita[u.barkod] || {};
+    const sat = sh.sayac[u.barkod] || { adet: 0, ciro: 0, sonSatis: null };
+    const gunlukHiz = sat.adet / Math.max(1, sh.gun);
+    const tukenmeGun = gunlukHiz > 0 ? Math.round(u.stok / gunlukHiz) : null;
+
+    /* GRUP */
+    let grup;
+    if (!u.satista && u.stok === 0) grup = "A - Katalogda kayıtlı, stok 0";
+    else if (u.stok === 0) grup = "A - Katalogda kayıtlı, stok 0";
+    else if (u.stok > 0 && u.stok <= 2) grup = "D - Kritik stok";
+    else if (u.stok >= 20 && sat.adet === 0) grup = "E - Yüksek stok, 90 günde satış yok";
+    else grup = "C - Stokta ve satışta";
+
+    /* ÖNCELİK — yalnızca ELDEKİ veriden. Gerekçe her zaman yazılır. */
+    let oncelik = 4, gerekce = [];
+    if (u.stok === 0 && sat.adet > 0) {
+      oncelik = 1;
+      gerekce.push(`${sh.gun} günde ${sat.adet} adet satılmış ama stok 0`);
+    } else if (u.stok > 0 && u.stok <= 2 && sat.adet > 0) {
+      oncelik = 1;
+      gerekce.push(`stok ${u.stok}, ${sh.gun} günde ${sat.adet} satış` +
+        (tukenmeGun !== null ? `, tahmini tükenme ${tukenmeGun} gün` : ""));
+    } else if (u.stok === 0 && !u.fiyat) {
+      oncelik = 3;
+      gerekce.push("stok 0 ve FİYAT TANIMSIZ — stok girilse de satışa çıkmaz");
+    } else if (u.stok === 0) {
+      oncelik = 3;
+      gerekce.push(`stok 0, ${sh.gun} günde satış kaydı yok`);
+    } else if (u.stok >= 20 && sat.adet === 0) {
+      oncelik = 5;
+      gerekce.push(`stok ${u.stok}, ${sh.gun} günde hiç satmamış — yeni alım önerilmez`);
+    } else if (sat.adet > 0) {
+      oncelik = 2;
+      gerekce.push(`stok ${u.stok}, ${sh.gun} günde ${sat.adet} satış`);
+    } else {
+      gerekce.push(`stok ${u.stok}, ${sh.gun} günde satış kaydı yok`);
+    }
+    if (b.sira && b.sira > 1 && b.farkYuzde) {
+      gerekce.push(`buybox ${b.sira}. sırada, fiyatımız %${b.farkYuzde} yukarıda`);
+    }
+
+    satirlar.push({
+      grup, oncelik: ONCELIK[oncelik], oncelikNo: oncelik,
+      marka: u.marka, kategori: u.kategori, model: u.model,
+      stokKodu: u.stokKodu, barkod: u.barkod, ad: u.ad,
+      stok: u.stok, satista: u.satista, fiyat: u.fiyat || null,
+      buyboxFiyat: b.buybox ?? null, buyboxSira: b.sira ?? null,
+      buyboxFark: b.fark ?? null, buyboxFarkYuzde: b.farkYuzde ?? null,
+      cokSatici: b.cokSatici ?? null,
+      satisAdet: sat.adet, satisCiro: Math.round(sat.ciro * 100) / 100,
+      gunlukHiz: Math.round(gunlukHiz * 1000) / 1000,
+      tahminiTukenmeGun: tukenmeGun,
+      komisyon: u.komisyon ?? null,
+      brutKatki: u.fiyat && u.komisyon != null
+        ? Math.round(u.fiyat * (1 - u.komisyon / 100) * 100) / 100 : null,
+      alisMaliyeti: null, kargoGideri: null, netKar: null,
+      yorumSayisi: null, favoriSayisi: null, puan: null,
+      hepsiburadaFiyat: null, akakceFiyat: null,
+      onerilenSiparisAdedi: null,          /* yönetici doldurur */
+      gerekce: gerekce.join(" · "),
+      kaynak: "Trendyol API (stok, fiyat, buybox, sipariş)",
+    });
+  }
+
+  satirlar.sort((a, b) => a.oncelikNo - b.oncelikNo ||
+    (b.satisAdet - a.satisAdet) || String(a.ad).localeCompare(String(b.ad), "tr"));
+
+  const say = (f) => satirlar.filter(f).length;
+  const tamam = !!(st.tamam && bb.tamam && sh.tamam);
+  const ozet = {
+    toplamSatir: satirlar.length,
+    urunSayisi: st.urunSayisi, varyantSayisi: st.varyantSayisi, satista: st.satista,
+    grupA: say((x) => x.grup.startsWith("A")),
+    grupC: say((x) => x.grup.startsWith("C")),
+    grupD: say((x) => x.grup.startsWith("D")),
+    grupE: say((x) => x.grup.startsWith("E")),
+    acil: say((x) => x.oncelikNo === 1),
+    yuksek: say((x) => x.oncelikNo === 2),
+    alma: say((x) => x.oncelikNo === 5),
+    buyboxBizde: bb.bizde,
+    satisGun: sh.gun, satisSiparis: sh.siparisSayisi,
+  };
+
+  return {
+    guncellenme: new Date().toISOString(),
+    tamam,
+    kapsam: {
+      stok: st.kapsam, stokTamam: st.tamam,
+      buybox: bb.kapsam, buyboxTamam: bb.tamam,
+      satis: sh.kapsam, satisTamam: sh.tamam,
+    },
+    uyari: tamam ? null
+      : "EN AZ BİR BÖLÜM EKSİK — bu sayılar mağaza toplamı olarak kullanılamaz.",
+    eksikNedenleri: [
+      "alisMaliyeti: Cube Ajas bağlantısı yok — net kâr HESAPLANAMIYOR",
+      "kargoGideri: sipariş bazında kargo bedeli okunamıyor",
+      "yorumSayisi / favoriSayisi / puan: Trendyol API'sinde yok, ürün sayfasından okunması gerekir (bilgisayar gerektirir)",
+      "hepsiburadaFiyat: Hepsiburada SIT test ortamı bağlı, CANLI erişim yok",
+      "akakceFiyat: Akakçe taraması tarayıcı gerektirir (bilgisayara bağlı görev)",
+      "B grubu (katalogda hiç olmayan ürünler): marka kataloglarıyla karşılaştırma gerekir (bilgisayara bağlı)",
+      "F grubu (yeni çıkan ürünler): marka sitelerinin taranması gerekir (bilgisayara bağlı)",
+    ],
+    grupTanimlari: {
+      A: "Katalogda kayıtlı, stok 0 — sipariş yeter",
+      C: "Stokta ve satışta",
+      D: "Kritik stok (1-2 adet)",
+      E: "Yüksek stok (20+), seçilen dönemde hiç satmamış",
+    },
+    ozet,
+    dilimBoyu,
+    dilimSayisi: Math.max(1, Math.ceil(satirlar.length / dilimBoyu)),
+    dilim: dilim == null ? null : Number(dilim),
+    ...(satirsiz ? { satirlar: [] }
+      : dilim == null ? { satirlar }
+      : (() => {
+          const b0 = Number(dilim) * dilimBoyu;
+          const parca = satirlar.slice(b0, b0 + dilimBoyu);
+          return { satirlar: parca,
+            satirAraligi: parca.length ? `${b0 + 1}-${b0 + parca.length} / ${satirlar.length}` : "boş dilim",
+            sonDilim: b0 + dilimBoyu >= satirlar.length };
+        })()),
+  };
+}
+
 /* ---------- MCP (JSON-RPC over HTTP) ---------- */
 
 
@@ -760,6 +931,11 @@ async function tabloSiparisler(env, { baslangic, bitis } = {}) {
         fatura: !!(o.invoiceLink || o.invoiceNumber),
         komisyon: kom, komisyonTutar: komTut,
         brutKatki: Math.round((tutar - komTut) * 100) / 100,
+        /* Satış hızı barkod bazında hesaplanır: her satırın barkodu ve adedi. */
+        barkodlar: (o.lines || []).map((x) => ({
+          barkod: x.barcode, adet: Number(x.quantity) || 0,
+          tutar: Number(x.amount) || 0,
+        })).filter((x) => x.barkod),
       });
       }
       sayfa++;
@@ -920,8 +1096,10 @@ async function tabloStok(env, { dilim = null, dilimBoyu = 150, satirsiz = false 
   };
 }
 
-async function tabloBuybox(env, { enFazla = 250 } = {}) {
-  const st = await tabloStok(env);
+async function tabloBuybox(env, { enFazla = 250, hazirStok = null } = {}) {
+  /* Alt istek sınırı (çağrı başına 50): analiz aracı stok tablosunu zaten
+     okuduğu için onu tekrar çekmek yerine hazır olanı kullanır. */
+  const st = hazirStok || await tabloStok(env);
   if (st.eksik && !st.satirlar.length)
     return { guncellenme: new Date().toISOString(), eksik: st.eksik, satirlar: [] };
   const aktif = st.satirlar.filter((x) => x.satista && x.barkod);
@@ -982,6 +1160,8 @@ const ARACLAR = [
     inputSchema: { type: "object", properties: { enFazla: { type: "number" } } } },
   { name: "sistem_durumu", description: "Bağlantı durumu, son başarılı kontrol, hata kayıtları ve bildirim geçmişi.",
     inputSchema: { type: "object", properties: {} } },
+  { name: "tablo_analiz", description: "SATIN ALMA ANALIZI: stok (varyant bazinda), buybox ve satis hizi tek tabloda birlestirilir. Urunler A/C/D/E gruplarina ve 1-5 oncelik seviyelerine ayrilir, her kararin gerekcesi yazilir. Elde olmayan veriler (alis maliyeti, kargo, yorum, Akakce, Hepsiburada canli) BOS birakilir ve eksikNedenleri alaninda neden eksik olduklari acikca yazilir. Satir listesi dilim parametresiyle parca parca alinir. satirsiz=true yalnizca ozeti doner.",
+    inputSchema: { type: "object", properties: { satisGun: { type: "number" }, dilim: { type: "number" }, dilimBoyu: { type: "number" }, satirsiz: { type: "boolean" } } } },
   { name: "hb_sit_test", description: "Hepsiburada SIT (TEST ortami) baglanti ve kimlik dogrulama testi. Basic Auth + User-Agent ile siparis, listeleme ve kategori servislerini tek tek dener, HTTP kodlarini raporlar. SALT OKUNUR. Kimlik bilgisi DONDURMEZ. Canli ortam degildir.",
     inputSchema: { type: "object", properties: {} } },
   { name: "hb_sit_siparisler", description: "Hepsiburada SIT TEST siparislerini okur. Gercek magaza siparisi DEGILDIR, test ortami verisidir.",
@@ -1008,6 +1188,7 @@ async function aracCalistir(env, ad, args = {}) {
     case "tablo_stok": return tabloStok(env, args);
     case "tablo_buybox": return tabloBuybox(env, args);
     case "sistem_durumu": return saglik(env);
+    case "tablo_analiz": return tabloAnaliz(env, args);
     case "hb_sit_test": return hbBaglantiTesti(env);
     case "hb_sit_siparisler": return hbSiparisler(env, args);
     case "hb_sit_siparis_detay": return hbSiparisDetay(env, args);
