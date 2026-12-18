@@ -347,6 +347,45 @@ async function buybox(env, { barkodlar = [] } = {}) {
   return { gruplar: sonuc };
 }
 
+/* Medya envanteri. Her sistem_durumu cagrisinda 2.893 nesneyi listelememek icin
+   sonuc 15 dakika KV'de tutulur. Listeleme Class B islemidir; 3 sayfa = 3 islem,
+   aylik 10.000.000 limitin yaninda ihmal edilebilir. */
+async function medyaDurum(env) {
+  if (!env.MEDYA) {
+    return { baglanti: "yok", not: "R2 baglamasi (MEDYA) tanimli degil." };
+  }
+  const taban = {
+    baglanti: "bagli", kova: "altunbas-medya",
+    erisim: "SALT OKUNUR, token dogrulamali",
+    izinliOnekler: MEDYA_IZINLI_ONEKLER,
+    not: "Yazma ve silme ucu YOKTUR. Herkese acik erisim ve r2.dev YOKTUR.",
+  };
+  const onbellek = await kvOku(env, "medya:envanter", null);
+  if (onbellek && Date.now() - new Date(onbellek.zaman).getTime() < 15 * 60_000) {
+    return { ...taban, envanter: { ...onbellek, onbellekten: true } };
+  }
+  try {
+    const ozet = await medyaOzet(env);
+    const env2 = {
+      zaman: new Date().toISOString(),
+      toplamNesne: ozet.toplamNesne,
+      toplamMB: Number((ozet.toplamBayt / 1024 / 1024).toFixed(1)),
+      onekler: Object.fromEntries(
+        Object.entries(ozet.onekler).map(([k, v]) => [k, v.nesne])),
+      ucretsizKatman: ozet.ucretsizKatman,
+      beklenen: { "urun-fotograflari/": 2885, "kurumsal/logolar/": 2,
+                  "kurumsal/bekobot/": 1, "kurumsal/tasarim-referanslari/": 3,
+                  "raporlar/": 2, toplam: 2893 },
+    };
+    env2.dogrulama = env2.toplamNesne === 2893 ? "TAM"
+      : `FARK: beklenen 2893, bulunan ${env2.toplamNesne}`;
+    await kvYaz(env, "medya:envanter", env2);
+    return { ...taban, envanter: { ...env2, onbellekten: false } };
+  } catch (e) {
+    return { ...taban, envanter: { hata: String(e && e.message || e).slice(0, 160) } };
+  }
+}
+
 async function saglik(env) {
   const t0 = Date.now();
   const c = await siparisler(env, { adet: 1 });
@@ -417,11 +456,7 @@ async function saglik(env) {
                guncellenme: g.guncellenme,
                kaynak: "Worker'ın kendi put sayacı (ölçüm)" };
     })(),
-    medya: env.MEDYA
-      ? { baglanti: "bagli", kova: "altunbas-medya", erisim: "SALT OKUNUR, token dogrulamali",
-          izinliOnekler: MEDYA_IZINLI_ONEKLER,
-          not: "Yazma ve silme ucu YOKTUR. Herkese acik erisim ve r2.dev YOKTUR." }
-      : { baglanti: "yok", not: "R2 baglamasi (MEDYA) tanimli degil." },
+    medya: await medyaDurum(env),
     cizelge: {
       aralikDakika: ARALIKLAR,
       enUzunBeklemeDakika: { siparisler: 2, sorular: 2, iadeler: 4,
