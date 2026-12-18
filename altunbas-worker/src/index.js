@@ -615,10 +615,32 @@ async function isSiparisler(env, d) {
   d.bugunGuncellenen = guncellenen.length;
   d.penceredeDonen = c.length;
 
+  /* İZLENEBİLİRLİK: hangi sipariş numaralarının "bugün oluşan" sayıldığını kaydet.
+     18.12.2026'da şu oldu: 07:15'te "bugün 1 sipariş / 4562.98 TL" bildirildi,
+     16:12'de aynı gün için 0 görünüyordu; iptal sorgusu da boş döndü. Hangi
+     siparişin sayıldığı kayıtlı olmadığı için neden kaybolduğu çözülemedi.
+     Bundan sonra numaralar kayıtlı: bir numara listeden düşerse görülebilir. */
+  const bugunGun = istanbulGunu();
+  const nolar = olusan.map((o) => String(o.orderNumber)).sort();
+  const onceki = (d.siparisIzi && d.siparisIzi.gun === bugunGun) ? (d.siparisIzi.nolar || []) : [];
+  const dusenler = onceki.filter((n) => !nolar.includes(n));
+  if (dusenler.length) {
+    await bildirimEkle(env, ONEM.ONEMLI, `siparis-dustu-${bugunGun}-${dusenler.join("-")}`,
+      `Bugün sayılan sipariş listeden DÜŞTÜ: ${dusenler.join(", ")}. ` +
+      `Bugünün sayısı ${onceki.length} iken ${nolar.length} oldu. ` +
+      `Sipariş iptal, iade veya başka bir duruma geçmiş olabilir — panelden kontrol edin.`);
+  }
+  /* Gün içinde düşen numaraları biriktir: aynı gün birden fazla düşüş olabilir. */
+  const eskiDusen = (d.siparisIzi && d.siparisIzi.gun === bugunGun && d.siparisIzi.dusenler) || [];
+  const tumDusen = eskiDusen.slice();
+  for (const n of dusenler) if (!tumDusen.includes(n)) tumDusen.push(n);
+  d.siparisIzi = { gun: bugunGun, nolar, dusenler: tumDusen };
+
   /* YENİ SİPARİŞ: yalnızca bugün OLUŞAN sayısı arttıysa. */
   if (d.bugunSiparis > (d.oncekiSiparis ?? d.bugunSiparis)) {
-    await bildirimEkle(env, ONEM.ONEMLI, `yeni-siparis-${d.bugunSiparis}`,
-      `Yeni sipariş geldi. Bugün ${d.bugunSiparis} sipariş / ${d.bugunBrutCiro} TL brüt ciro`);
+    await bildirimEkle(env, ONEM.ONEMLI, `yeni-siparis-${bugunGun}-${nolar.join("-")}`,
+      `Yeni sipariş geldi. Bugün ${d.bugunSiparis} sipariş / ${d.bugunBrutCiro} TL brüt ciro` +
+      (nolar.length ? ` (sipariş no: ${nolar.join(", ")})` : ""));
   }
   d.oncekiSiparis = d.bugunSiparis;
 
