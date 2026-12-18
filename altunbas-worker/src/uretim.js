@@ -225,7 +225,7 @@ export function uretimKimligi(istek, env) {
  * Kayıt KV'de "onay/<kimlik>" anahtarında durmalı ve durum "onaylandi" olmalı.
  * İstemcinin gönderdiği başlığa güvenilmez; yalnızca kaydı ARAMAK için kullanılır.
  */
-export async function onayKaydiDogrula(env, kimlik) {
+export async function onayKaydiDogrula(env, kimlik, yol, ozet) {
   if (!env.DURUM) return { gecerli: false, sebep: "Onay defteri okunamadı (KV bağlaması yok)." };
   let kayit;
   try {
@@ -241,6 +241,32 @@ export async function onayKaydiDogrula(env, kimlik) {
   }
   if (kayit.gecerlilik && Date.parse(kayit.gecerlilik) < Date.now()) {
     return { gecerli: false, sebep: "Onay kaydının süresi dolmuş." };
+  }
+
+  // ---- ONAY, TEK BİR İÇERİĞE BAĞLIDIR ----
+  // Mehmet Bey 19.12.2026: "Bir içeriğin onayı başka bir içerik için
+  // kullanılamamalı." Bu yüzden kayıt, hem HEDEF YOLU hem de İÇERİĞİN
+  // SHA-256 özetini adıyla taşımak zorundadır; ikisi de birebir tutmalı.
+  if (typeof kayit.yol !== "string" || typeof kayit.sha256 !== "string") {
+    return {
+      gecerli: false,
+      sebep: "Onay kaydı bir dosyaya bağlanmamış (yol ve sha256 alanları zorunlu).",
+    };
+  }
+  if (!esitSabitZaman(kayit.yol, yol)) {
+    return {
+      gecerli: false,
+      sebep: "Bu onay başka bir dosya için verilmiş; bu içerikte kullanılamaz.",
+    };
+  }
+  if (!esitSabitZaman(String(kayit.sha256).toLowerCase(), String(ozet).toLowerCase())) {
+    return {
+      gecerli: false,
+      sebep: "Onaylanan içerik ile yüklenen içerik aynı değil (SHA-256 uyuşmuyor).",
+    };
+  }
+  if (kayit.kullanildi === true) {
+    return { gecerli: false, sebep: "Bu onay kaydı daha önce kullanılmış." };
   }
   return { gecerli: true, kayit };
 }
@@ -285,19 +311,6 @@ export async function uretimIstegi(istek, env) {
     throw e;
   }
 
-  // Onaylı arşive yazmak için GERÇEK onay kaydı gerekir.
-  // Başlığın biçimine bakmak yetmez: kayıt KV'de bulunmalı ve onaylanmış olmalı.
-  if (ONAY_GEREKTIREN_ONEKLER.some((o) => yol.startsWith(o))) {
-    const onayKaydi = istek.headers.get("X-Onay-Kaydi") || "";
-    if (!/^[a-z0-9-]{6,64}$/.test(onayKaydi)) {
-      return yanit({ hata: "Onaylı arşive yazmak için geçerli X-Onay-Kaydi başlığı gerekir.", yol }, 403);
-    }
-    const onay = await onayKaydiDogrula(env, onayKaydi);
-    if (!onay.gecerli) {
-      return yanit({ hata: onay.sebep, yol, onayKaydi }, 403);
-    }
-  }
-
   const beyanBoyut = Number(istek.headers.get("content-length") || "0");
   if (beyanBoyut > URETIM_AZAMI_BOYUT) {
     return yanit(
@@ -340,6 +353,20 @@ export async function uretimIstegi(istek, env) {
       { hata: "SHA-256 uyuşmuyor; aktarım sırasında bozulmuş olabilir. Hiçbir şey yazılmadı.", yol },
       422,
     );
+  }
+
+  // Onaylı arşive yazmak için GERÇEK onay kaydı gerekir.
+  // Bu denetim ÖZET HESAPLANDIKTAN SONRA yapılır: kayıt yalnızca onaylanmış
+  // dosyanın kendisine izin verir, başka bir içerik aynı onayla geçemez.
+  if (ONAY_GEREKTIREN_ONEKLER.some((o) => yol.startsWith(o))) {
+    const onayKaydi = istek.headers.get("X-Onay-Kaydi") || "";
+    if (!/^[a-z0-9-]{6,64}$/.test(onayKaydi)) {
+      return yanit({ hata: "Onaylı arşive yazmak için geçerli X-Onay-Kaydi başlığı gerekir.", yol }, 403);
+    }
+    const onay = await onayKaydiDogrula(env, onayKaydi, yol, gercekOzet);
+    if (!onay.gecerli) {
+      return yanit({ hata: onay.sebep, yol, onayKaydi }, 403);
+    }
   }
 
   // ---- ATOMİK KOŞULLU YAZMA ----

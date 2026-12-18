@@ -1,0 +1,169 @@
+{
+ "tarih": "2026-12-19T00:55:00+03:00",
+ "amac": "Temiz bulut oturumunda 3D uretim altyapisini yeniden kurmak icin manifest",
+ "kaynak": "Poly Haven (api.polyhaven.com / dl.polyhaven.org)",
+ "lisans": "CC0 — ticari kullanim dahil her amac icin serbest, atif zorunlu degil",
+ "lisansDogrulandi": "2026-12-19, polyhaven.com resmi lisans sayfasindan",
+ "blender": {
+  "kurulum": "pip install bpy",
+  "surum": "5.3.1",
+  "eksik": "Draco ve MeshOptimizer sikistirma kutuphaneleri pakette YOK",
+  "tuzaklar": [
+   "transform_apply(scale=True): location ve rotation varsayilani True'dur, nesne merkezini dunya sifirina kaydirir",
+   "primitive_cube_add(size=1) kenari 1 birimlik kuptur; scale=boyut/2 yazmak her seyi YARIYA dusurur",
+   "mesh.use_auto_smooth kaldirildi; bpy.ops.object.shade_auto_smooth(angle=...) kullanilir",
+   "Poly Haven kaplama taramalari doygunsuzdur; american_walnut_veneer ortalamasi (114,110,105) notr gridir"
+  ]
+ },
+ "varliklar": [
+  {
+   "kimlik": "ArmChair_01",
+   "kalite": "2k",
+   "blendOzet": "451e9372f3a6839689add38d1b441792915e3b5f90077d3f59e6285dd2a4c382",
+   "toplamBayt": 10319466
+  },
+  {
+   "kimlik": "Shelf_01",
+   "kalite": "2k",
+   "blendOzet": "de99b1f54a64021774532a5b1ab358c05a3165efe18c3393cb2830605ce9c938",
+   "toplamBayt": 10078420
+  },
+  {
+   "kimlik": "WoodenTable_01",
+   "kalite": "2k",
+   "blendOzet": "b0599c4fe7e20e03ebb8bd0e730035ed5cf32060b4e284bec8e7a8e13e4e704c",
+   "toplamBayt": 5748265
+  },
+  {
+   "kimlik": "book_encyclopedia_set_01",
+   "kalite": "2k",
+   "blendOzet": "76019d7de4f90fc12aa82c6d9b9b6c89e03e773a3954100910883ed94f55171f",
+   "toplamBayt": 9964785
+  },
+  {
+   "kimlik": "ceramic_vase_01",
+   "kalite": "2k",
+   "blendOzet": "ef8b57a6f8a1e31254f4f7e4f81f4669abaf6520dc680b81eda6a5dc2b1cfc79",
+   "toplamBayt": 1314541
+  },
+  {
+   "kimlik": "classic_laptop",
+   "kalite": "2k",
+   "blendOzet": "84831dca569cf31901c71f8f825716067d030fd3533fb8196977c7fdcfb57937",
+   "toplamBayt": 8514227
+  },
+  {
+   "kimlik": "desk_lamp_arm_01",
+   "kalite": "2k",
+   "blendOzet": "798e9046f65c01e39a4a2ef2200a6cdbc20f5867705e34a04bfc067390ff2fec",
+   "toplamBayt": 16007053
+  },
+  {
+   "kimlik": "drawer_cabinet",
+   "kalite": "2k",
+   "blendOzet": "85d63507b0dac4f4f31f80c4d6d240bb2cb49c6f834111bf08d702c5303724c5",
+   "toplamBayt": 4850299
+  },
+  {
+   "kimlik": "metal_office_desk",
+   "kalite": "2k",
+   "blendOzet": "fffc66d33ff283d4a3639fd5e3e457ff522c019519625ad5504e298f532f8767",
+   "toplamBayt": 5991050
+  },
+  {
+   "kimlik": "mid_century_lounge_chair",
+   "kalite": "2k",
+   "blendOzet": "32caa7632d5d122be9685da2df00336443d8a475df02e9f50e51872c4b8d989d",
+   "toplamBayt": 11418367
+  },
+  {
+   "kimlik": "modern_arm_chair_01",
+   "kalite": "2k",
+   "blendOzet": "c6c92b5a07be4ab37e48fbf43c7ff233b90b1e364987e2bae790aed501fe97f6",
+   "toplamBayt": 41541695
+  },
+  {
+   "kimlik": "modern_coffee_table_01",
+   "kalite": "2k",
+   "blendOzet": "e29a5a55b2793add33473e2d641c3dfbebd2d1098e62ccb957f7e11bcd54b46d",
+   "toplamBayt": 8257919
+  },
+  {
+   "kimlik": "potted_plant_01",
+   "kalite": "2k",
+   "blendOzet": "2dfc6297b611f991e1847ffc20514dee561aa23b8fa064870a8cce48c3d52627",
+   "toplamBayt": 76086435
+  }
+ ],
+ "dokular": [
+  {
+   "kimlik": "american_walnut_veneer",
+   "haritalar": [
+    "golge",
+    "normal",
+    "puruz",
+    "renk",
+    "yukseklik"
+   ]
+  },
+  {
+   "kimlik": "black_oak_veneer",
+   "haritalar": [
+    "golge",
+    "normal",
+    "puruz",
+    "renk",
+    "yukseklik"
+   ]
+  },
+  {
+   "kimlik": "brown_leather",
+   "haritalar": [
+    "golge",
+    "normal",
+    "puruz",
+    "renk",
+    "yukseklik"
+   ]
+  },
+  {
+   "kimlik": "clay_plaster",
+   "haritalar": [
+    "golge",
+    "normal",
+    "puruz",
+    "renk",
+    "yukseklik"
+   ]
+  },
+  {
+   "kimlik": "dirty_carpet",
+   "haritalar": [
+    "golge",
+    "normal",
+    "puruz",
+    "renk",
+    "yukseklik"
+   ]
+  }
+ ],
+ "hdri": [
+  {
+   "dosya": "kloofendal_48d_partly_cloudy_puresky_2k.hdr",
+   "ozet": "5244534e9cf5b606f2ff513aa00ddb161b0a4826ffd88a0d3bd03ac29247d198",
+   "bayt": 5451493
+  },
+  {
+   "dosya": "studio_small_09_2k.hdr",
+   "ozet": "36724313c0fc66dab126ff90f081b85a0b1ef47be65eda1417bd20b033f0573f",
+   "bayt": 6312947
+  }
+ ],
+ "toplamBayt": 277593376,
+ "geriYukleme": [
+  "pip install bpy",
+  "indir.py ile her varlik/doku/hdri yeniden indirilir (Poly Haven API)",
+  "SHA-256 ozetleri dogrulanir",
+  "gm/gm3.py ile sahne kurulur ve render alinir"
+ ]
+}
