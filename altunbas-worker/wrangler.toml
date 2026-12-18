@@ -22,8 +22,17 @@ id = "9d162aa89edf4227b9bf60d846d991ef"
 binding = "MEDYA"
 bucket_name = "altunbas-medya"
 
+# Üretim varlıkları: AYRI kova, AYRI bağlama. Mevcut arşivden tamamen bağımsız.
+# Yazma yalnızca src/uretim.js kapısından geçer: iki sırlı kimlik (MCP_TOKEN *ve*
+# URETIM_TOKEN), atomik koşullu PUT (üzerine yazma imkânsız), silme ucu YOK.
+# Bucket: altunbas-uretim (Standard, ÖZEL — public access kapalı, r2.dev YOK).
+# Burada yalnızca kova adı yazar, hiçbir sır yoktur.
+[[r2_buckets]]
+binding = "URETIM"
+bucket_name = "altunbas-uretim"
+
 # Gizli bilgiler BURAYA YAZILMAZ. Cloudflare panelinden Secret olarak girilir:
-#   TY_SELLER_ID, TY_API_KEY, TY_API_SECRET, MCP_TOKEN
+#   TY_SELLER_ID, TY_API_KEY, TY_API_SECRET, MCP_TOKEN, URETIM_TOKEN
 #   (Hepsiburada gelince: HB_MERCHANT_ID, HB_USER, HB_PASS)
 [vars]
 # Burada sadece gizli olmayan ayarlar durabilir.

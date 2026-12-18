@@ -23,7 +23,7 @@ import { medyaListe, medyaBilgi, medyaOku, medyaOzet, medyaButunluk, medyaAnahta
 import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
          hbKategoriler, hbYapilandirildi, hbEksikSecretlar, hbTestSiparisiOlustur } from "./hepsiburada.js";
 import { uygulamaIstegi } from "./uygulama.js";
-import { uretimIstegi } from "./uretim.js";
+import { uretimIstegi, uretimOtoDenetim } from "./uretim.js";
 
 const TY_BASE = "https://api.trendyol.com/integration";
 const TY_GW = "https://apigw.trendyol.com/integration";
@@ -1594,6 +1594,8 @@ const ARACLAR = [
     }, required: ["govde"] } },
   { name: "hb_sit_kategoriler", description: "Hepsiburada SIT TEST kategori agaci.",
     inputSchema: { type: "object", properties: { sayfa: { type: "number" }, adet: { type: "number" } } } },
+  { name: "uretim_denetim", description: "Uretim yukleme kapisinin GERCEK R2 ortamindaki oto-denetimi: kucuk test dosyasi yukleme, atomik uzerine yazma engeli, geri okuma ve butunluk, silme ucunun yoklugu, jeton denetimleri. Sunucu tarafinda calisir; hicbir jeton yanitta yer almaz. Mevcut altunbas-medya arsivine DOKUNMAZ.",
+    inputSchema: { type: "object", properties: {} } },
   { name: "medya_ozet", description: "ALTUNBAS medya kutuphanesi ozeti (Cloudflare R2, kova altunbas-medya). On ek basina nesne sayisi, toplam boyut ve ucretsiz katman kullanimi. SALT OKUNUR.",
     inputSchema: { type: "object", properties: {} } },
   { name: "medya_liste", description: "Medya kutuphanesindeki nesneleri sayfa sayfa listeler. onek ile daralt (urun-fotograflari/, kurumsal/logolar/, raporlar/ ...). devam true ise imlec ile sonraki sayfaya gec. SALT OKUNUR.",
@@ -1624,6 +1626,7 @@ async function aracCalistir(env, ad, args = {}) {
     case "hb_sit_liste_sku": return hbListeSku(env, args);
     case "hb_sit_test_siparisi": return hbTestSiparisiOlustur(env, args || {});
     case "hb_sit_kategoriler": return hbKategoriler(env, args);
+    case "uretim_denetim": return uretimOtoDenetim(env);
     case "medya_ozet": return medyaOzet(env);
     case "medya_liste": return medyaListe(env, args);
     case "medya_bilgi": return medyaBilgi(env, args.anahtar);

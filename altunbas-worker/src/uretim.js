@@ -220,6 +220,31 @@ export function uretimKimligi(istek, env) {
   return { gecerli: true };
 }
 
+/**
+ * Onay kaydını SUNUCU TARAFINDA doğrular.
+ * Kayıt KV'de "onay/<kimlik>" anahtarında durmalı ve durum "onaylandi" olmalı.
+ * İstemcinin gönderdiği başlığa güvenilmez; yalnızca kaydı ARAMAK için kullanılır.
+ */
+export async function onayKaydiDogrula(env, kimlik) {
+  if (!env.DURUM) return { gecerli: false, sebep: "Onay defteri okunamadı (KV bağlaması yok)." };
+  let kayit;
+  try {
+    kayit = await env.DURUM.get("onay/" + kimlik, "json");
+  } catch {
+    return { gecerli: false, sebep: "Onay defteri okunamadı." };
+  }
+  if (!kayit) {
+    return { gecerli: false, sebep: "Böyle bir onay kaydı yok. Onaysız içerik onaylı arşive yazılamaz." };
+  }
+  if (kayit.durum !== "onaylandi") {
+    return { gecerli: false, sebep: `Onay kaydının durumu "${kayit.durum}" — onaylanmış değil.` };
+  }
+  if (kayit.gecerlilik && Date.parse(kayit.gecerlilik) < Date.now()) {
+    return { gecerli: false, sebep: "Onay kaydının süresi dolmuş." };
+  }
+  return { gecerli: true, kayit };
+}
+
 const yanit = (govde, kod = 200) =>
   new Response(JSON.stringify(govde, null, 1), {
     status: kod,
@@ -260,14 +285,16 @@ export async function uretimIstegi(istek, env) {
     throw e;
   }
 
-  // Onaylı arşive yazmak için ayrıca onay başlığı gerekir.
+  // Onaylı arşive yazmak için GERÇEK onay kaydı gerekir.
+  // Başlığın biçimine bakmak yetmez: kayıt KV'de bulunmalı ve onaylanmış olmalı.
   if (ONAY_GEREKTIREN_ONEKLER.some((o) => yol.startsWith(o))) {
     const onayKaydi = istek.headers.get("X-Onay-Kaydi") || "";
     if (!/^[a-z0-9-]{6,64}$/.test(onayKaydi)) {
-      return yanit(
-        { hata: "Onaylı arşive yazmak için geçerli X-Onay-Kaydi başlığı gerekir.", yol },
-        403,
-      );
+      return yanit({ hata: "Onaylı arşive yazmak için geçerli X-Onay-Kaydi başlığı gerekir.", yol }, 403);
+    }
+    const onay = await onayKaydiDogrula(env, onayKaydi);
+    if (!onay.gecerli) {
+      return yanit({ hata: onay.sebep, yol, onayKaydi }, 403);
     }
   }
 
@@ -352,4 +379,127 @@ export async function uretimIstegi(istek, env) {
     },
     201,
   );
+}
+
+
+/**
+ * SUNUCU TARAFI OTO-DENETİM — gerçek R2 ortamında uçtan uca doğrulama.
+ *
+ * Sırlar bu fonksiyonun DIŞINA çıkmaz: istek nesnesi burada, sunucuda kurulur.
+ * Yanıtta hiçbir jeton, anahtar veya parola bulunmaz.
+ *
+ * Doğrulanan üç şey, Mehmet Bey'in 2026-12-18 talimatı:
+ *   1. yükleme      — küçük test dosyası gerçekten yazılıyor mu
+ *   2. üzerine yazma — ikinci deneme atomik olarak engelleniyor mu
+ *   3. geri okuma    — yazılan bayt, yazılmak istenen bayt mı (SHA-256)
+ */
+export async function uretimOtoDenetim(env) {
+  const bulgular = [];
+  const ekle = (ad, sonuc, ayrinti) => bulgular.push({ ad, sonuc, ayrinti });
+
+  if (!env.URETIM) {
+    return { durum: "calistirilamadi", sebep: "URETIM bağlaması yok.", bulgular };
+  }
+  if (!env.URETIM_TOKEN || !env.MCP_TOKEN) {
+    return { durum: "calistirilamadi", sebep: "URETIM_TOKEN veya MCP_TOKEN tanımlı değil.", bulgular };
+  }
+
+  const gun = new Date().toISOString().slice(0, 10);
+  const yol = `uretim-varliklari/otodenetim/${gun}.json`;
+  const govde = new TextEncoder().encode(JSON.stringify({
+    amac: "uretim kapisi oto-denetimi", gun, not: "Bu dosya bir testtir, uretim varligi degildir.",
+  }));
+  const ozet = await ozetHesapla(govde);
+
+  // İstek sunucuda kurulur; jetonlar env'den okunur ve hiçbir yere yazılmaz.
+  const istekKur = (icerik, ozetDegeri) => new Request("https://ic/uretim/" + yol, {
+    method: "PUT",
+    headers: {
+      Authorization: "Bearer " + env.MCP_TOKEN,
+      "X-Uretim-Token": env.URETIM_TOKEN,
+      "X-Sha256": ozetDegeri,
+    },
+    body: icerik,
+  });
+
+  // --- 1. yükleme ---
+  const vardiOnce = (await env.URETIM.head(yol)) !== null;
+  let ilkKod = null;
+  if (!vardiOnce) {
+    const c = await uretimIstegi(istekKur(govde, ozet), env);
+    ilkKod = c.status;
+    ekle("yukleme", c.status === 201 ? "BASARILI" : "BASARISIZ",
+      `HTTP ${c.status} — ${govde.length} bayt`);
+  } else {
+    ekle("yukleme", "ATLANDI", "Bugünün test dosyası zaten var; yeniden yazma denenmez.");
+  }
+
+  // --- 2. üzerine yazma engeli (atomik) ---
+  const baska = new TextEncoder().encode(JSON.stringify({ bozma: "denemesi", gun }));
+  const c2 = await uretimIstegi(istekKur(baska, await ozetHesapla(baska)), env);
+  ekle("uzerine_yazma_engeli", c2.status === 409 ? "BASARILI" : "BASARISIZ",
+    `İkinci yazma HTTP ${c2.status} (409 bekleniyor)`);
+
+  // --- 3. geri okuma + bütünlük ---
+  const nesne = await env.URETIM.get(yol);
+  if (!nesne) {
+    ekle("geri_okuma", "BASARISIZ", "Nesne okunamadı.");
+  } else {
+    const okunan = new Uint8Array(await nesne.arrayBuffer());
+    const okunanOzet = await ozetHesapla(okunan);
+    const ayni = okunanOzet === ozet;
+    ekle("geri_okuma", ayni ? "BASARILI" : "BASARISIZ",
+      ayni ? `SHA-256 aynı, ${okunan.length} bayt` : "SHA-256 UYUŞMUYOR");
+    ekle("ustveri_ozeti",
+      nesne.customMetadata && nesne.customMetadata.sha256 === ozet ? "BASARILI" : "BASARISIZ",
+      "Nesnenin kendi üstverisinde SHA-256 saklanıyor (denetim izi dosyanın üzerinde).");
+    ekle("icerik_degismedi", ayni ? "BASARILI" : "BASARISIZ",
+      "Üzerine yazma denemesinden SONRA içerik hâlâ ilk yazılan içerik.");
+  }
+
+  // --- 4. silme ucu yok ---
+  const c3 = await uretimIstegi(new Request("https://ic/uretim/" + yol, {
+    method: "DELETE",
+    headers: { Authorization: "Bearer " + env.MCP_TOKEN, "X-Uretim-Token": env.URETIM_TOKEN },
+  }), env);
+  ekle("silme_ucu_yok", c3.status === 405 ? "BASARILI" : "BASARISIZ", `DELETE HTTP ${c3.status}`);
+
+  // --- 5. jetonsuz erişim ---
+  const c4 = await uretimIstegi(new Request("https://ic/uretim/" + yol, {
+    method: "PUT", headers: { "X-Sha256": ozet }, body: govde,
+  }), env);
+  ekle("jetonsuz_reddedilir", c4.status === 401 ? "BASARILI" : "BASARISIZ", `HTTP ${c4.status}`);
+
+  // --- 6. MCP_TOKEN tek basina yetmez ---
+  const c5 = await uretimIstegi(new Request("https://ic/uretim/" + yol, {
+    method: "PUT",
+    headers: { Authorization: "Bearer " + env.MCP_TOKEN, "X-Sha256": ozet },
+    body: govde,
+  }), env);
+  ekle("mcp_tokeni_tek_basina_yetmez", c5.status === 401 ? "BASARILI" : "BASARISIZ", `HTTP ${c5.status}`);
+
+  // --- 7. mevcut arsive yazilamaz ---
+  const c6 = await uretimIstegi(new Request("https://ic/uretim/urun-fotograflari/deneme.png", {
+    method: "PUT",
+    headers: {
+      Authorization: "Bearer " + env.MCP_TOKEN, "X-Uretim-Token": env.URETIM_TOKEN, "X-Sha256": ozet,
+    },
+    body: govde,
+  }), env);
+  ekle("mevcut_arsive_yazilamaz", c6.status === 403 ? "BASARILI" : "BASARISIZ",
+    `urun-fotograflari/ hedefi HTTP ${c6.status}`);
+
+  const basarili = bulgular.filter((b) => b.sonuc === "BASARILI").length;
+  const basarisiz = bulgular.filter((b) => b.sonuc === "BASARISIZ").length;
+
+  return {
+    durum: basarisiz === 0 ? "TUM DENETIMLER GECTI" : "BASARISIZ DENETIM VAR",
+    ortam: "GERCEK R2 — kova altunbas-uretim",
+    testDosyasi: yol,
+    ilkYazmaKodu: ilkKod,
+    basarili, basarisiz,
+    bulgular,
+    not: "Bu denetim sunucuda calisti. Hicbir jeton yanitta yer almaz. "
+       + "Mevcut altunbas-medya kovasina DOKUNULMADI; bu kodda o baglamanin adi gecmez.",
+  };
 }
