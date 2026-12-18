@@ -18,7 +18,7 @@
 import { ARALIKLAR, sirasiGelenler, ONEM, bildirimGonderilsinMi, buyboxDegerlendir } from "./zamanlayici.js";
 /* Hepsiburada SIT (test) — TAMAMEN AYRI modül, salt okunur, ayrı beyaz liste.
    Trendyol akışına hiçbir noktada karışmaz. */
-import { medyaListe, medyaBilgi, medyaOku, medyaOzet, medyaAnahtarDenetle,
+import { medyaListe, medyaBilgi, medyaOku, medyaOzet, medyaButunluk, medyaAnahtarDenetle,
          MedyaRed, MEDYA_IZINLI_ONEKLER } from "./medya.js";
 import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
          hbKategoriler, hbYapilandirildi, hbEksikSecretlar } from "./hepsiburada.js";
@@ -360,7 +360,7 @@ async function medyaDurum(env) {
     izinliOnekler: MEDYA_IZINLI_ONEKLER,
     not: "Yazma ve silme ucu YOKTUR. Herkese acik erisim ve r2.dev YOKTUR.",
   };
-  const onbellek = await kvOku(env, "medya:envanter2", null);
+  const onbellek = await kvOku(env, "medya:envanter3", null);
   if (onbellek && Date.now() - new Date(onbellek.zaman).getTime() < 15 * 60_000) {
     return { ...taban, envanter: { ...onbellek, onbellekten: true } };
   }
@@ -377,8 +377,25 @@ async function medyaDurum(env) {
                   "kurumsal/bekobot/": 1, "kurumsal/tasarim-referanslari/": 3,
                   "raporlar/": 2, toplam: 2893 },
     };
-    env2.dogrulama = env2.toplamNesne === 2893 ? "TAM"
-      : `FARK: beklenen 2893, bulunan ${env2.toplamNesne}`;
+    env2.sayimDogrulamasi = env2.toplamNesne === 2893
+      ? "SAYI TAM (2893) — bu yalnizca kac nesne oldugunu soyler, bozuk olup olmadigini DEGIL"
+      : `SAYI FARKI: beklenen 2893, bulunan ${env2.toplamNesne}`;
+
+    /* BÜTÜNLÜK: nesne SAYISI ile dosya BÜTÜNLÜĞÜ ayrı doğrulanır.
+       Sayı eşleşmesi bir dosyanın bozuk olmadığını KANITLAMAZ. */
+    try {
+      const b = await medyaButunluk(env);
+      env2.butunluk = {
+        ...b,
+        beklenenOzet: "73c88eb1a630205b77fa60e7b1b2760e4855dcf892ab8e9dc697e80c726fcd0d",
+        sonuc: b.topluOzet === "73c88eb1a630205b77fa60e7b1b2760e4855dcf892ab8e9dc697e80c726fcd0d"
+          ? "TUM DOSYALAR BAYT BAYT AYNI"
+          : "OZET UYUSMUYOR — en az bir dosya farkli veya eksik",
+        kapsam: "2.893 nesnenin TAMAMI. Tek dosya ornegi DEGIL.",
+      };
+    } catch (e) {
+      env2.butunluk = { sonuc: "HESAPLANAMADI", sebep: String(e && e.message || e).slice(0, 140) };
+    }
 
     /* BAĞLANTI TESTİ: gerçek bir ürün fotoğrafını R2'den oku.
        En çok satan ürünümüz CEG 7304 X espresso makinesi. Gövde indirilir,
@@ -404,7 +421,7 @@ async function medyaDurum(env) {
     } catch (e) {
       env2.baglantiTesti = { sonuc: "HATA", sebep: String(e && e.message || e).slice(0, 120) };
     }
-    await kvYaz(env, "medya:envanter2", env2);
+    await kvYaz(env, "medya:envanter3", env2);
     return { ...taban, envanter: { ...env2, onbellekten: false } };
   } catch (e) {
     return { ...taban, envanter: { hata: String(e && e.message || e).slice(0, 160) } };

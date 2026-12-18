@@ -150,3 +150,51 @@ export async function medyaOzet(env) {
     },
   };
 }
+
+/**
+ * BÜTÜNLÜK DOĞRULAMASI — nesne SAYISI ile dosya BÜTÜNLÜĞÜ ayrı şeylerdir.
+ *
+ * Sayı eşleşmesi yalnızca "kaç nesne var" sorusunu cevaplar. Bir dosyanın
+ * bozuk veya eksik yüklenmiş olması sayıyı değiştirmez. Bu yüzden her
+ * nesnenin etag'i (basit yüklemede içeriğin MD5'i) okunur, anahtara göre
+ * sıralanır ve "anahtar:md5" satırlarının SHA-256'sı hesaplanır.
+ *
+ * Yerelde aynı yöntemle hesaplanan özetle karşılaştırılır. Özetler eşitse
+ * 2.893 dosyanın TAMAMI bayt bayt aynıdır. Tek dosya testi bunu kanıtlamaz.
+ *
+ * Çok parçalı (multipart) yüklenen nesnelerin etag'i MD5 değildir; bunlar
+ * ayrıca sayılır ve özet dışında tutulur, çünkü karşılaştırılamazlar.
+ */
+export async function medyaButunluk(env) {
+  if (!env.MEDYA) throw new MedyaRed("R2 baglamasi yok (MEDYA)");
+  const satirlar = [];
+  let cokParcali = 0, toplamBayt = 0;
+  for (const onek of MEDYA_IZINLI_ONEKLER) {
+    let imlec = undefined, tur = 0;
+    do {
+      const r = await env.MEDYA.list({ prefix: onek, limit: 1000, cursor: imlec });
+      for (const x of r.objects) {
+        toplamBayt += x.size;
+        const etag = String(x.etag || "").replace(/"/g, "");
+        if (etag.includes("-")) { cokParcali++; continue; }   /* multipart: MD5 degil */
+        satirlar.push(`${x.key}:${etag}`);
+      }
+      imlec = r.truncated ? r.cursor : undefined;
+      tur++;
+    } while (imlec && tur < 20);
+  }
+  satirlar.sort();
+  const govde = new TextEncoder().encode(satirlar.join("\n"));
+  const ozet = await crypto.subtle.digest("SHA-256", govde);
+  const hex = [...new Uint8Array(ozet)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return {
+    yontem: "anahtar:md5 satirlari, anahtara gore sirali, SHA-256",
+    karsilastirilanNesne: satirlar.length,
+    cokParcaliNesne: cokParcali,
+    toplamBayt,
+    topluOzet: hex,
+    not: cokParcali
+      ? `${cokParcali} nesne cok parcali yuklenmis; etag'i MD5 degil, ozet disinda tutuldu.`
+      : "Tum nesneler basit yukleme; etag = icerik MD5.",
+  };
+}
