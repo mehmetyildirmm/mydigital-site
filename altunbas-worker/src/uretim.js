@@ -16,6 +16,8 @@
  * uretim_testi.mjs bu dosyanın kaynağını okuyup silme çağrısı arar ve bulamadığını doğrular.
  */
 
+import { medyaButunluk } from "./medya.js";
+
 export class UretimRed extends Error {
   constructor(kod, mesaj) {
     super(mesaj);
@@ -431,10 +433,16 @@ export async function uretimOtoDenetim(env) {
     return { durum: "calistirilamadi", sebep: "URETIM_TOKEN veya MCP_TOKEN tanımlı değil.", bulgular };
   }
 
-  const gun = new Date().toISOString().slice(0, 10);
-  const yol = `uretim-varliklari/otodenetim/${gun}.json`;
+  // Her koşuda BENZERSİZ anahtar: böylece ilk yazma her seferinde gerçekten sınanır.
+  // Tarihe bağlı sabit ad kullanılsaydı ikinci koşu "zaten var" deyip yazmayı atlardı.
+  const simdi = new Date().toISOString();
+  const damga = simdi.replace(/[-:T.]/g, "").slice(0, 15);
+  const rastgele = [...crypto.getRandomValues(new Uint8Array(4))]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+  const yol = `uretim-varliklari/otodenetim/${damga}-${rastgele}.json`;
   const govde = new TextEncoder().encode(JSON.stringify({
-    amac: "uretim kapisi oto-denetimi", gun, not: "Bu dosya bir testtir, uretim varligi degildir.",
+    amac: "uretim kapisi oto-denetimi", zaman: simdi,
+    not: "Bu dosya bir testtir, uretim varligi degildir.",
   }));
   const ozet = await ozetHesapla(govde);
 
@@ -449,17 +457,11 @@ export async function uretimOtoDenetim(env) {
     body: icerik,
   });
 
-  // --- 1. yükleme ---
-  const vardiOnce = (await env.URETIM.head(yol)) !== null;
-  let ilkKod = null;
-  if (!vardiOnce) {
-    const c = await uretimIstegi(istekKur(govde, ozet), env);
-    ilkKod = c.status;
-    ekle("yukleme", c.status === 201 ? "BASARILI" : "BASARISIZ",
-      `HTTP ${c.status} — ${govde.length} bayt`);
-  } else {
-    ekle("yukleme", "ATLANDI", "Bugünün test dosyası zaten var; yeniden yazma denenmez.");
-  }
+  // --- 1. ilk yükleme (anahtar benzersiz olduğu için her zaman gerçek bir yazma) ---
+  const c = await uretimIstegi(istekKur(govde, ozet), env);
+  const ilkKod = c.status;
+  ekle("yukleme", c.status === 201 ? "BASARILI" : "BASARISIZ",
+    `HTTP ${c.status} — ${govde.length} bayt, benzersiz anahtar`);
 
   // --- 2. üzerine yazma engeli (atomik) ---
   const baska = new TextEncoder().encode(JSON.stringify({ bozma: "denemesi", gun }));
@@ -516,6 +518,20 @@ export async function uretimOtoDenetim(env) {
   ekle("mevcut_arsive_yazilamaz", c6.status === 403 ? "BASARILI" : "BASARISIZ",
     `urun-fotograflari/ hedefi HTTP ${c6.status}`);
 
+  // --- 8. mevcut arşivin bütünlüğü (ayrı kova, okunarak doğrulanır) ---
+  let arsiv = null;
+  try {
+    arsiv = await medyaButunluk(env);
+    const bekleniyor = "73c88eb1a630205b77fa60e7b1b2760e4855dcf892ab8e9dc697e80c726fcd0d";
+    const ayni = arsiv && arsiv.topluOzet === bekleniyor;
+    ekle("arsiv_butunlugu", ayni ? "BASARILI" : "BASARISIZ",
+      arsiv
+        ? `${arsiv.karsilastirilanNesne} nesne, toplu özet ${ayni ? "BEKLENEN DEĞERLE AYNI" : "FARKLI: " + arsiv.topluOzet}`
+        : "Bütünlük okunamadı.");
+  } catch (e) {
+    ekle("arsiv_butunlugu", "BASARISIZ", "Bütünlük okunamadı: " + (e && e.message));
+  }
+
   const basarili = bulgular.filter((b) => b.sonuc === "BASARILI").length;
   const basarisiz = bulgular.filter((b) => b.sonuc === "BASARISIZ").length;
 
@@ -525,6 +541,7 @@ export async function uretimOtoDenetim(env) {
     testDosyasi: yol,
     ilkYazmaKodu: ilkKod,
     basarili, basarisiz,
+    arsivOzeti: arsiv ? { nesne: arsiv.karsilastirilanNesne, topluOzet: arsiv.topluOzet } : null,
     bulgular,
     not: "Bu denetim sunucuda calisti. Hicbir jeton yanitta yer almaz. "
        + "Mevcut altunbas-medya kovasina DOKUNULMADI; bu kodda o baglamanin adi gecmez.",
