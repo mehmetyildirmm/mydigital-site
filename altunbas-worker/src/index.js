@@ -21,7 +21,7 @@ import { ARALIKLAR, sirasiGelenler, ONEM, bildirimGonderilsinMi, buyboxDegerlend
 import { medyaListe, medyaBilgi, medyaOku, medyaOzet, medyaButunluk, medyaAnahtarDenetle,
          MedyaRed, MEDYA_IZINLI_ONEKLER } from "./medya.js";
 import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
-         hbKategoriler, hbYapilandirildi, hbEksikSecretlar } from "./hepsiburada.js";
+         hbKategoriler, hbYapilandirildi, hbEksikSecretlar, hbTestSiparisiOlustur } from "./hepsiburada.js";
 
 const TY_BASE = "https://api.trendyol.com/integration";
 const TY_GW = "https://apigw.trendyol.com/integration";
@@ -1585,6 +1585,11 @@ const ARACLAR = [
     inputSchema: { type: "object", properties: { limit: { type: "number" }, offset: { type: "number" } } } },
   { name: "hb_sit_liste_sku", description: "Hepsiburada SIT TEST ortaminda tek bir SKU'nun listeleme kaydi.",
     inputSchema: { type: "object", properties: { sku: { type: "string" } }, required: ["sku"] } },
+  { name: "hb_sit_test_siparisi", description: "Hepsiburada SIT STUB ortaminda TEST siparisi olusturur. TEK YAZMA UCU, Mehmet Bey 18.12.2026'da acikca onayladi. onay:true verilmezse HICBIR ISTEK YAPILMAZ, yalnizca ne gonderilecegi doner. Canli magazada hicbir degisiklik yapmaz; stub ucunun canli karsiligi YOKTUR. Govde resmi semaya gore alan alan denetlenir.",
+    inputSchema: { type: "object", properties: {
+      govde: { type: "object", description: "Resmi semaya uygun test siparisi govdesi. LineItems zorunlu; her kalemde MerchantId ve Sku zorunlu." },
+      onay: { type: "boolean", description: "true ise istek gercekten gonderilir. Varsayilan false (kuru calistirma)." }
+    }, required: ["govde"] } },
   { name: "hb_sit_kategoriler", description: "Hepsiburada SIT TEST kategori agaci.",
     inputSchema: { type: "object", properties: { sayfa: { type: "number" }, adet: { type: "number" } } } },
   { name: "medya_ozet", description: "ALTUNBAS medya kutuphanesi ozeti (Cloudflare R2, kova altunbas-medya). On ek basina nesne sayisi, toplam boyut ve ucretsiz katman kullanimi. SALT OKUNUR.",
@@ -1615,6 +1620,7 @@ async function aracCalistir(env, ad, args = {}) {
     case "hb_sit_siparis_detay": return hbSiparisDetay(env, args);
     case "hb_sit_listeler": return hbListeler(env, args);
     case "hb_sit_liste_sku": return hbListeSku(env, args);
+    case "hb_sit_test_siparisi": return hbTestSiparisiOlustur(env, args || {});
     case "hb_sit_kategoriler": return hbKategoriler(env, args);
     case "medya_ozet": return medyaOzet(env);
     case "medya_liste": return medyaListe(env, args);

@@ -7,8 +7,12 @@
  * GÜVENLİK:
  *  - Yalnızca SIT (test) sunucuları. CANLI Hepsiburada sunucuları beyaz listede
  *    YOKTUR; canlıya geçiş ayrı bir karar ve ayrı bir dağıtım gerektirir.
- *  - Yalnızca GET. Yazma, güncelleme, silme, fiyat/stok gönderme, sipariş
- *    paketleme, fatura yükleme, iade onaylama uçları beyaz listede YOKTUR.
+ *  - Varsayılan: yalnızca GET. Fiyat/stok gönderme, sipariş paketleme, fatura
+ *    yükleme, iade onaylama uçları beyaz listede YOKTUR.
+ *  - TEK İSTİSNA (18.12.2026, Mehmet Bey'in açık onayıyla): SIT STUB sunucusuna
+ *    test siparişi oluşturma POST'u. Yalnızca oms-stub-external-sit sunucusunda,
+ *    yalnızca /orders/merchantId/{id} yolunda, gövde alan alan denetlenerek.
+ *    Bu uç CANLI ortamda MEVCUT DEĞİLDİR; stub yalnızca test verisi üretir.
  *  - Mevcut entegratöre (Cube Ajas) hiçbir şekilde dokunulmaz; bu bağlantı
  *    paralel ve salt okunurdur.
  *  - Kimlik bilgileri yalnızca Cloudflare Secrets'tan okunur. Hiçbir yanıtta,
@@ -19,11 +23,14 @@
    bilerek YOKTUR. */
 export const HB_IZINLI_SUNUCULAR = new Set([
   "oms-external-sit.hepsiburada.com",
+  /* STUB: yalnızca test siparişi üretir. Canlı karşılığı YOKTUR. */
+  "oms-stub-external-sit.hepsiburada.com",
   "listing-external-sit.hepsiburada.com",
   "mpop-sit.hepsiburada.com",
 ]);
 
 export const HB_OMS = "https://oms-external-sit.hepsiburada.com";
+export const HB_STUB = "https://oms-stub-external-sit.hepsiburada.com";
 export const HB_LISTING = "https://listing-external-sit.hepsiburada.com";
 export const HB_MPOP = "https://mpop-sit.hepsiburada.com";
 
@@ -54,6 +61,17 @@ export const HB_IZINLI_UCLAR = [
     parametreler: {},
   },
   {
+    /* TEK YAZMA UCU — resmi dokumana gore (22.10.2026 surumu).
+       Zorunlu alanlar: merchantId (yol), LineItems, LineItems[].MerchantId,
+       LineItems[].Sku. Yol camelCase'dir; oms-external'daki lowercase
+       /merchantid/ ile KARISTIRILMAMALIDIR. */
+    ad: "test-siparisi-olustur",
+    yontem: "POST",
+    sunucu: "oms-stub-external-sit.hepsiburada.com",
+    kalip: /^\/orders\/merchantId\/[A-Za-z0-9-]{1,64}$/,
+    parametreler: {},
+  },
+  {
     ad: "kategoriler",
     yontem: "GET",
     kalip: /^\/product\/api\/categories\/get-all-categories$/,
@@ -77,10 +95,20 @@ export function hbKapiDenetle(url, yontem) {
   if (!HB_IZINLI_SUNUCULAR.has(u.hostname)) {
     return { hata: `sunucu izinli değil (yalnızca SIT): ${u.hostname}` };
   }
-  if (yontem !== "GET") return { hata: `yalnızca GET, istenen: ${yontem}` };
-
   const uc = HB_IZINLI_UCLAR.find((x) => x.yontem === yontem && x.kalip.test(u.pathname));
   if (!uc) return { hata: `izin verilmeyen uç nokta: ${yontem} ${u.pathname}` };
+
+  /* Bir uç belirli bir sunucuya baglandiysa, baska sunucuda CALISMAZ.
+     Test siparisi POST'u yalnizca STUB sunucusunda gecerlidir; ayni yol
+     gercek oms-external-sit sunucusuna gonderilemez. */
+  if (uc.sunucu && u.hostname !== uc.sunucu) {
+    return { hata: `${uc.ad} yalnızca ${uc.sunucu} sunucusunda kullanılabilir` };
+  }
+  /* GET disindaki her yontem, acikca o yontem icin beyaz listeye alinmis
+     olmak zorundadir. Varsayilan hala REDDET. */
+  if (yontem !== "GET" && uc.yontem !== yontem) {
+    return { hata: `yalnızca GET, istenen: ${yontem}` };
+  }
 
   for (const [ad, deger] of u.searchParams.entries()) {
     const tur = uc.parametreler[ad];
@@ -235,5 +263,112 @@ export async function hbBaglantiTesti(env) {
       : `${basarili}/${testler.length} servis erişilebilir.`,
     not: "SALT OKUNUR test. Hiçbir ürün, fiyat, stok veya sipariş değiştirilmedi. "
        + "Canlı Hepsiburada sunucuları beyaz listede yoktur. Mevcut entegratöre dokunulmadı.",
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * TEST SİPARİŞİ OLUŞTURMA — SIT STUB, tek yazma ucu
+ *
+ * Mehmet Bey 18.12.2026'da yalnızca bunu onayladı. Gövde alan alan
+ * denetlenir: beyaz listede olmayan tek bir alan isteği reddettirir.
+ * Amaç, ileride bu ucun başka bir şey göndermek için kullanılamamasıdır.
+ * ------------------------------------------------------------------ */
+
+const HB_GOVDE_UST = new Set(["Customer", "DeliveryAddress", "LineItems",
+  "OrderDate", "OrderNumber", "PaymentStatus"]);
+const HB_GOVDE_MUSTERI = new Set(["CustomerId", "Name"]);
+const HB_GOVDE_ADRES = new Set(["AddressDetail", "AddressId", "AlternatePhoneNumber",
+  "City", "CountryCode", "District", "Email", "Name", "PhoneNumber"]);
+const HB_GOVDE_KALEM = new Set(["CargoCompanyId", "CustomizedProductValue",
+  "DeliveryOptionId", "ListingId", "MerchantId", "MerchantSku", "Price",
+  "Quantity", "Sku", "TagList", "TotalPrice", "Vat", "isBnplMP"]);
+
+/** Gövdeyi resmi şemaya göre denetler. Varsayılan reddet. */
+export function hbTestSiparisGovdeDenetle(govde, merchantId) {
+  if (!govde || typeof govde !== "object" || Array.isArray(govde)) {
+    return { hata: "gövde bir nesne olmalı" };
+  }
+  for (const k of Object.keys(govde)) {
+    if (!HB_GOVDE_UST.has(k)) return { hata: `izin verilmeyen gövde alanı: ${k}` };
+  }
+  if (govde.Customer) {
+    for (const k of Object.keys(govde.Customer)) {
+      if (!HB_GOVDE_MUSTERI.has(k)) return { hata: `izin verilmeyen Customer alanı: ${k}` };
+    }
+  }
+  if (govde.DeliveryAddress) {
+    for (const k of Object.keys(govde.DeliveryAddress)) {
+      if (!HB_GOVDE_ADRES.has(k)) return { hata: `izin verilmeyen DeliveryAddress alanı: ${k}` };
+    }
+  }
+  const kalemler = govde.LineItems;
+  if (!Array.isArray(kalemler) || kalemler.length === 0) {
+    return { hata: "LineItems zorunludur ve en az bir kalem içermelidir" };
+  }
+  if (kalemler.length > 5) return { hata: "test siparişi en fazla 5 kalem (tek test yeterlidir)" };
+  for (const [i, k] of kalemler.entries()) {
+    if (!k || typeof k !== "object") return { hata: `LineItems[${i}] bir nesne olmalı` };
+    for (const a of Object.keys(k)) {
+      if (!HB_GOVDE_KALEM.has(a)) return { hata: `izin verilmeyen LineItems[${i}] alanı: ${a}` };
+    }
+    if (!k.Sku || typeof k.Sku !== "string") return { hata: `LineItems[${i}].Sku zorunludur` };
+    if (k.MerchantId !== merchantId) {
+      return { hata: `LineItems[${i}].MerchantId yoldaki merchantId ile aynı olmalı` };
+    }
+    const adet = k.Quantity === undefined ? 0 : k.Quantity;
+    if (!Number.isInteger(adet) || adet < 0 || adet > 5) {
+      return { hata: `LineItems[${i}].Quantity 0-5 arası tam sayı olmalı (test siparişi)` };
+    }
+  }
+  const boyut = JSON.stringify(govde).length;
+  if (boyut > 8000) return { hata: `gövde çok büyük (${boyut} bayt, sınır 8000)` };
+  return { izin: true, kalemSayisi: kalemler.length, boyut };
+}
+
+/**
+ * SIT stub'a test siparişi gönderir. ONAY GEREKTİRİR: onay !== true ise
+ * istek AĞA ÇIKMAZ, yalnızca ne gönderileceği döndürülür (kuru çalıştırma).
+ */
+export async function hbTestSiparisiOlustur(env, { govde, onay } = {}) {
+  if (!hbYapilandirildi(env)) {
+    return { durum: 0, hata: `Hepsiburada SIT yapılandırılmadı. Eksik: ${hbEksikSecretlar(env).join(", ")}` };
+  }
+  const merchantId = env.HB_SIT_MERCHANT;
+  const denetim = hbTestSiparisGovdeDenetle(govde, merchantId);
+  if (!denetim.izin) return { durum: 0, hata: `gövde reddedildi: ${denetim.hata}` };
+
+  const url = `${HB_STUB}/orders/merchantId/${merchantId}`;
+  const karar = hbKapiDenetle(url, "POST");
+  if (!karar.izin) return { durum: 0, hata: `kapı reddetti: ${karar.hata}` };
+
+  if (onay !== true) {
+    return {
+      durum: 0, kuruCalistirma: true,
+      not: "ONAY VERILMEDI — hicbir istek yapilmadi. Gondermek icin onay:true gerekir.",
+      gonderilecek: { yontem: "POST", url, kalemSayisi: denetim.kalemSayisi, boyut: denetim.boyut },
+      ortam: "SIT STUB — canli ortam DEGILDIR",
+    };
+  }
+
+  let y;
+  try {
+    y = await fetch(url, {
+      method: "POST",
+      headers: { ...hbBasliklar(env), "Content-Type": "application/json" },
+      body: JSON.stringify(govde),
+    });
+  } catch (e) {
+    return { durum: 0, hata: String(e && e.message || e).slice(0, 200), ortam: "SIT STUB" };
+  }
+  const ham = await y.text();
+  let veri = null;
+  try { veri = ham ? JSON.parse(ham) : null; } catch { /* JSON degilse ham kalir */ }
+  return {
+    durum: y.status,
+    basarili: y.status >= 200 && y.status < 300,
+    veri,
+    ham: veri ? null : ham.slice(0, 1000),
+    ortam: "SIT STUB — canli magaza verisi DEGILDIR",
+    not: "Bu bir TEST siparisidir. Canli magazada hicbir degisiklik yapilmadi.",
   };
 }
