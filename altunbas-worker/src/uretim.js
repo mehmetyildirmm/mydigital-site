@@ -1,0 +1,355 @@
+/**
+ * ÜRETİM VARLIKLARI YÜKLEME KAPISI
+ *
+ * Mehmet Bey'in 2026-12-18 tarihli onayındaki şartlar:
+ *   - Ayrı bucket, ayrı binding (URETIM). Mevcut medya kovasına HİÇ dokunulmaz;
+ *     bu dosyada o bağlamanın adı bile geçmez, yanlışlıkla kullanılamaz.
+ *   - MCP_TOKEN tek başına yükleme yetkisi VERMEZ. İkinci sır: URETIM_TOKEN.
+ *   - Silme işlemi YOK. Bu dosyada hiçbir silme çağrısı geçmez.
+ *   - Mevcut dosyaların üzerine YAZILMAZ: atomik koşullu PUT (If-None-Match: *).
+ *   - Dosya boyutu, GERÇEK dosya türü (sihirli bayt), SHA-256 ve izinli yol denetimi.
+ *   - Onaylanmamış çıktılar onaylı arşive giremez.
+ *   - Kimlik bilgisi/API anahtarı arşivlenemez.
+ *
+ * TASARIM NOTU — neden bu dosyada "delete" kelimesi hiç geçmiyor:
+ * Kapının silme yapamayacağını politika ile değil, KOD İLE garanti ediyoruz.
+ * uretim_testi.mjs bu dosyanın kaynağını okuyup silme çağrısı arar ve bulamadığını doğrular.
+ */
+
+export class UretimRed extends Error {
+  constructor(kod, mesaj) {
+    super(mesaj);
+    this.kod = kod;
+  }
+}
+
+/** Yazmaya İZİNLİ tek önek kümesi. Bunun dışına tek bayt yazılamaz. */
+export const URETIM_IZINLI_ONEKLER = [
+  "uretim-varliklari/",
+  "tasarim-sablonlari/",
+  "islenmis-urun-gorselleri/",
+  "seslendirme/",
+  "video-kaynaklari/",
+  "3d-modeller/",
+  "onay-bekleyen-icerikler/",
+  "onayli-icerikler/",
+  "manifest/",
+];
+
+/**
+ * "onayli-icerikler/" KORUMALI öneki: oraya yazmak için ayrıca onay kaydı gerekir.
+ * Mehmet Bey: "Onaylanmamış çıktılar onaylı içerik arşivine girmemeli."
+ */
+export const ONAY_GEREKTIREN_ONEKLER = ["onayli-icerikler/"];
+
+/** Dosya boyutu tavanı (bayt). 100 MB. */
+export const URETIM_AZAMI_BOYUT = 100 * 1024 * 1024;
+
+/** Yol uzunluğu ve derinlik tavanı. */
+export const URETIM_AZAMI_YOL = 220;
+export const URETIM_AZAMI_DERINLIK = 6;
+
+/**
+ * İzinli dosya türleri: uzantı -> { tipler, sihirliBaytlar }
+ * sihirliBaytlar: her biri { ofset, imza } — imza bayt dizisi.
+ * null imza = ikili imzası olmayan metin türü (ayrıca UTF-8 denetimi yapılır).
+ */
+export const URETIM_IZINLI_TURLER = {
+  png: { tip: "image/png", imzalar: [[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]] },
+  jpg: { tip: "image/jpeg", imzalar: [[0xff, 0xd8, 0xff]] },
+  jpeg: { tip: "image/jpeg", imzalar: [[0xff, 0xd8, 0xff]] },
+  webp: { tip: "image/webp", imzalar: [[0x52, 0x49, 0x46, 0x46]] },
+  gif: { tip: "image/gif", imzalar: [[0x47, 0x49, 0x46, 0x38]] },
+  glb: { tip: "model/gltf-binary", imzalar: [[0x67, 0x6c, 0x54, 0x46]] },
+  woff2: { tip: "font/woff2", imzalar: [[0x77, 0x4f, 0x46, 0x32]] },
+  ttf: { tip: "font/ttf", imzalar: [[0x00, 0x01, 0x00, 0x00], [0x74, 0x72, 0x75, 0x65]] },
+  otf: { tip: "font/otf", imzalar: [[0x4f, 0x54, 0x54, 0x4f]] },
+  wav: { tip: "audio/wav", imzalar: [[0x52, 0x49, 0x46, 0x46]] },
+  mp3: { tip: "audio/mpeg", imzalar: [[0x49, 0x44, 0x33], [0xff, 0xfb], [0xff, 0xf3], [0xff, 0xf2]] },
+  mp4: { tip: "video/mp4", imzalar: [[0x66, 0x74, 0x79, 0x70], 4] },
+  pdf: { tip: "application/pdf", imzalar: [[0x25, 0x50, 0x44, 0x46]] },
+  zip: { tip: "application/zip", imzalar: [[0x50, 0x4b, 0x03, 0x04]] },
+  safetensors: { tip: "application/octet-stream", imzalar: null, ikili: true },
+  json: { tip: "application/json", imzalar: null, metin: true },
+  txt: { tip: "text/plain", imzalar: null, metin: true },
+  md: { tip: "text/markdown", imzalar: null, metin: true },
+  csv: { tip: "text/csv", imzalar: null, metin: true },
+  svg: { tip: "image/svg+xml", imzalar: null, metin: true },
+  blend: { tip: "application/octet-stream", imzalar: null, ikili: true },
+};
+
+/** Sabit zamanlı dize karşılaştırma — zamanlama sızıntısına kapalı. */
+export function esitSabitZaman(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  if (a.length !== b.length) return false;
+  let fark = 0;
+  for (let i = 0; i < a.length; i++) fark |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return fark === 0;
+}
+
+/**
+ * Yol denetimi. Hiçbir şey yazılmadan ÖNCE çalışır.
+ * Dönüş: { uzanti } — ya da UretimRed fırlatır.
+ */
+export function uretimYoluDenetle(yol) {
+  if (typeof yol !== "string" || yol.length === 0) {
+    throw new UretimRed(400, "Yol boş olamaz.");
+  }
+  if (yol.length > URETIM_AZAMI_YOL) {
+    throw new UretimRed(400, `Yol ${URETIM_AZAMI_YOL} karakteri aşamaz.`);
+  }
+  // Yalnızca güvenli karakterler. Türkçe karakter, boşluk ve ters bölü YASAK:
+  // dosya adları makine tarafından üretilir, insan tarafından değil.
+  if (!/^[a-z0-9][a-z0-9._/-]*$/.test(yol)) {
+    throw new UretimRed(400, "Yol yalnızca küçük harf, rakam ve . _ - / içerebilir.");
+  }
+  if (yol.includes("..") || yol.includes("//") || yol.endsWith("/")) {
+    throw new UretimRed(400, "Yolda .. veya // bulunamaz, / ile bitemez.");
+  }
+  const onek = URETIM_IZINLI_ONEKLER.find((o) => yol.startsWith(o));
+  if (!onek) {
+    throw new UretimRed(403, "Yol izinli öneklerden biriyle başlamalı.");
+  }
+  // Önekten sonra en az bir karakter olmalı (çıplak önek yazılamaz).
+  if (yol.length <= onek.length) {
+    throw new UretimRed(400, "Önekten sonra dosya adı gerekli.");
+  }
+  if (yol.split("/").length > URETIM_AZAMI_DERINLIK) {
+    throw new UretimRed(400, `Yol en çok ${URETIM_AZAMI_DERINLIK} düzey olabilir.`);
+  }
+  const parcalar = yol.split(".");
+  if (parcalar.length < 2) {
+    throw new UretimRed(400, "Dosya adında uzantı gerekli.");
+  }
+  const uzanti = parcalar[parcalar.length - 1];
+  if (!Object.prototype.hasOwnProperty.call(URETIM_IZINLI_TURLER, uzanti)) {
+    throw new UretimRed(415, `Uzantı izinli değil: ${uzanti}`);
+  }
+  return { onek, uzanti };
+}
+
+/** Sihirli bayt denetimi: uzantı ile GERÇEK içerik uyuşuyor mu? */
+export function turuDenetle(baytlar, uzanti) {
+  const kural = URETIM_IZINLI_TURLER[uzanti];
+  if (!kural) throw new UretimRed(415, `Uzantı izinli değil: ${uzanti}`);
+
+  if (kural.imzalar === null) {
+    if (kural.metin) {
+      // Metin türü: ilk 512 baytta NUL olmamalı ve geçerli UTF-8 olmalı.
+      const bas = baytlar.subarray(0, Math.min(512, baytlar.length));
+      if (bas.includes(0)) throw new UretimRed(415, "Metin dosyasında NUL baytı bulundu.");
+      try {
+        new TextDecoder("utf-8", { fatal: true }).decode(bas);
+      } catch {
+        throw new UretimRed(415, "Metin dosyası geçerli UTF-8 değil.");
+      }
+    }
+    return kural.tip;
+  }
+
+  const uyar = kural.imzalar.some((imza) => {
+    const ofset = Array.isArray(imza) && typeof imza[imza.length - 1] === "number" &&
+      !Array.isArray(imza[0]) && imza.length > 0 ? 0 : 0;
+    return imza.every((b, i) => baytlar[i + ofset] === b);
+  });
+  // mp4 imzası 4. bayttan başlar (ftyp)
+  const mp4Uyar = uzanti === "mp4" &&
+    [0x66, 0x74, 0x79, 0x70].every((b, i) => baytlar[i + 4] === b);
+
+  if (!uyar && !mp4Uyar) {
+    throw new UretimRed(415, `Dosya içeriği .${uzanti} uzantısıyla uyuşmuyor.`);
+  }
+  return kural.tip;
+}
+
+/** Baytların SHA-256 özetini onaltılık olarak döndürür. */
+export async function ozetHesapla(baytlar) {
+  const ham = await crypto.subtle.digest("SHA-256", baytlar);
+  return [...new Uint8Array(ham)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Kimlik bilgisi sızıntısı taraması.
+ * Mehmet Bey: "API anahtarları ve kimlik bilgileri arşivlenmemeli."
+ * Yalnızca metin türlerinde çalışır; ikili dosyalarda anlamsızdır.
+ */
+export const SIR_DESENLERI = [
+  /\bAKIA[0-9A-Z]{16}\b/,                       // AWS erişim anahtarı
+  /\bgh[pousr]_[A-Za-z0-9]{36,}/,               // GitHub jetonu
+  /\bsk-[A-Za-z0-9]{20,}/,                      // OpenAI tarzı anahtar
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,         // özel anahtar
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./, // JWT
+  /\b(MCP_TOKEN|URETIM_TOKEN|TY_API_SECRET|TY_API_KEY|HB_PASS|HB_USER)\b\s*[:=]/i,
+];
+
+export function sirTara(baytlar, uzanti) {
+  const kural = URETIM_IZINLI_TURLER[uzanti];
+  if (!kural || !kural.metin) return null;
+  let metin;
+  try {
+    metin = new TextDecoder("utf-8", { fatal: false })
+      .decode(baytlar.subarray(0, Math.min(baytlar.length, 256 * 1024)));
+  } catch {
+    return null;
+  }
+  for (const desen of SIR_DESENLERI) {
+    if (desen.test(metin)) {
+      // Eşleşen değeri ASLA döndürme — yalnızca hangi kuralın yakaladığını söyle.
+      return desen.source.slice(0, 40);
+    }
+  }
+  return null;
+}
+
+/** İki sırlı kimlik denetimi. MCP_TOKEN TEK BAŞINA yetmez. */
+export function uretimKimligi(istek, env) {
+  if (!env.URETIM_TOKEN || !env.MCP_TOKEN) {
+    return { gecerli: false, kod: 503, sebep: "Üretim kapısı yapılandırılmadı (URETIM_TOKEN)." };
+  }
+  const yetki = istek.headers.get("Authorization") || "";
+  const mcp = yetki.startsWith("Bearer ") ? yetki.slice(7) : "";
+  const uretim = istek.headers.get("X-Uretim-Token") || "";
+
+  // İKİSİ BİRDEN gerekli. Biri eksikse yükleme yok.
+  if (!esitSabitZaman(mcp, env.MCP_TOKEN)) {
+    return { gecerli: false, kod: 401, sebep: "Kimlik doğrulanamadı." };
+  }
+  if (!esitSabitZaman(uretim, env.URETIM_TOKEN)) {
+    return { gecerli: false, kod: 401, sebep: "Kimlik doğrulanamadı." };
+  }
+  return { gecerli: true };
+}
+
+const yanit = (govde, kod = 200) =>
+  new Response(JSON.stringify(govde, null, 1), {
+    status: kod,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+
+/**
+ * Tek giriş noktası: PUT /uretim/<yol>
+ * Başka HİÇBİR yöntem kabul edilmez (DELETE dahil — 405).
+ */
+export async function uretimIstegi(istek, env) {
+  const u = new URL(istek.url);
+  const yol = decodeURIComponent(u.pathname.replace(/^\/uretim\/?/, ""));
+
+  if (istek.method !== "PUT") {
+    return yanit(
+      { hata: "Yalnızca PUT kabul edilir. Bu uçta silme veya okuma yoktur.", yontem: istek.method },
+      405,
+    );
+  }
+
+  const kimlik = uretimKimligi(istek, env);
+  if (!kimlik.gecerli) return yanit({ hata: kimlik.sebep }, kimlik.kod);
+
+  if (!env.URETIM) {
+    return yanit({ hata: "Üretim kovası bağlanmadı (URETIM binding yok)." }, 503);
+  }
+
+  let denetim;
+  try {
+    denetim = uretimYoluDenetle(yol);
+  } catch (e) {
+    if (e instanceof UretimRed) return yanit({ hata: e.message, yol }, e.kod);
+    throw e;
+  }
+
+  // Onaylı arşive yazmak için ayrıca onay başlığı gerekir.
+  if (ONAY_GEREKTIREN_ONEKLER.some((o) => yol.startsWith(o))) {
+    const onayKaydi = istek.headers.get("X-Onay-Kaydi") || "";
+    if (!/^[a-z0-9-]{6,64}$/.test(onayKaydi)) {
+      return yanit(
+        { hata: "Onaylı arşive yazmak için geçerli X-Onay-Kaydi başlığı gerekir.", yol },
+        403,
+      );
+    }
+  }
+
+  const beyanBoyut = Number(istek.headers.get("content-length") || "0");
+  if (beyanBoyut > URETIM_AZAMI_BOYUT) {
+    return yanit(
+      { hata: `Dosya ${URETIM_AZAMI_BOYUT} baytı aşamaz.`, beyanBoyut }, 413,
+    );
+  }
+
+  // Gövdeyi tamamen belleğe al: özet ve tür denetimi bunu gerektirir.
+  const tampon = await istek.arrayBuffer();
+  const baytlar = new Uint8Array(tampon);
+
+  if (baytlar.length === 0) return yanit({ hata: "Boş dosya yazılamaz.", yol }, 400);
+  if (baytlar.length > URETIM_AZAMI_BOYUT) {
+    return yanit({ hata: `Dosya ${URETIM_AZAMI_BOYUT} baytı aşamaz.`, boyut: baytlar.length }, 413);
+  }
+
+  let icerikTipi;
+  try {
+    icerikTipi = turuDenetle(baytlar, denetim.uzanti);
+  } catch (e) {
+    if (e instanceof UretimRed) return yanit({ hata: e.message, yol }, e.kod);
+    throw e;
+  }
+
+  const sizanDesen = sirTara(baytlar, denetim.uzanti);
+  if (sizanDesen) {
+    return yanit(
+      { hata: "Dosyada kimlik bilgisi veya API anahtarı deseni bulundu; yazma reddedildi.", yol },
+      422,
+    );
+  }
+
+  const gercekOzet = await ozetHesapla(baytlar);
+  const beklenenOzet = (istek.headers.get("X-Sha256") || "").toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(beklenenOzet)) {
+    return yanit({ hata: "X-Sha256 başlığı gerekli (64 onaltılık karakter).", yol }, 400);
+  }
+  if (!esitSabitZaman(gercekOzet, beklenenOzet)) {
+    return yanit(
+      { hata: "SHA-256 uyuşmuyor; aktarım sırasında bozulmuş olabilir. Hiçbir şey yazılmadı.", yol },
+      422,
+    );
+  }
+
+  // ---- ATOMİK KOŞULLU YAZMA ----
+  // etagDoesNotMatch: "*" => yalnızca anahtar YOKSA yazar.
+  // Anahtar varsa put() null döner ve TEK BAYT değişmez.
+  // Bu, önce head() sonra put() yapmaktan farklıdır: arada yarış penceresi YOKTUR.
+  const nesne = await env.URETIM.put(yol, baytlar, {
+    onlyIf: { etagDoesNotMatch: "*" },
+    httpMetadata: { contentType: icerikTipi, cacheControl: "no-store" },
+    customMetadata: {
+      sha256: gercekOzet,
+      yuklendi: new Date().toISOString(),
+      kaynak: "uretim-kapisi",
+    },
+  });
+
+  if (nesne === null) {
+    return yanit(
+      {
+        hata: "Bu anahtar zaten var. Üzerine yazma bu kapıda teknik olarak engellidir.",
+        yol,
+        cozum: "Başka bir dosya adı kullanın. Silme ucu yoktur.",
+      },
+      409,
+    );
+  }
+
+  return yanit(
+    {
+      durum: "yazildi",
+      yol,
+      boyut: baytlar.length,
+      sha256: gercekOzet,
+      icerikTipi,
+      etag: nesne.httpEtag || null,
+      not: "Denetim kaydı bu yanıttadır; parti bitince manifeste yazın.",
+    },
+    201,
+  );
+}

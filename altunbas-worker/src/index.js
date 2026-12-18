@@ -23,6 +23,7 @@ import { medyaListe, medyaBilgi, medyaOku, medyaOzet, medyaButunluk, medyaAnahta
 import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
          hbKategoriler, hbYapilandirildi, hbEksikSecretlar, hbTestSiparisiOlustur } from "./hepsiburada.js";
 import { uygulamaIstegi } from "./uygulama.js";
+import { uretimIstegi } from "./uretim.js";
 
 const TY_BASE = "https://api.trendyol.com/integration";
 const TY_GW = "https://apigw.trendyol.com/integration";
@@ -1662,6 +1663,13 @@ export default {
        token kapisindan ONCE ele alinir: mobil istemci hicbir sir tasimaz.
        KAPI KAPALI DOGAR: ACCESS_AUD/ACCESS_TEAM secret'lari tanimli degilse
        veri ucu 503 doner ve HICBIR SIRKET VERISI vermez (51 test ile dogrulandi). */
+    // ÜRETİM YÜKLEME KAPISI. MCP kapısından ÖNCE, çünkü kendi iki sırlı
+    // kimliğini uygular: MCP_TOKEN *ve* URETIM_TOKEN birlikte gerekir.
+    // Yalnızca PUT. Silme veya okuma ucu yoktur.
+    if (u.pathname.startsWith("/uretim/")) {
+      return uretimIstegi(request, env);
+    }
+
     if (u.pathname === "/uygulama" || u.pathname.startsWith("/uygulama/")) {
       return uygulamaIstegi(request, env, () => kvOku(env, "durum", {}));
     }
