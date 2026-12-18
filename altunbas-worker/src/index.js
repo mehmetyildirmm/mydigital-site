@@ -266,11 +266,35 @@ async function urunler(env, { sayfa = 0, adet = 200, surum } = {}) {
     if (r2.durum === 200 && r2.veri && Array.isArray(r2.veri.content)) {
       return { ...r2, surum: "v2" };
     }
-    if (surum === "v2") return { ...r2, surum: "v2" };
+    /* V2 neden düştüğünü KAYDET. 18.12.2026 06:00 turunda sessizce V1'e
+       düşülmüştü ve sebebi hiçbir yere yazılmadığı için tespit edilemedi. */
+    const tani = {
+      zaman: new Date().toISOString(), sayfa, istenenBoyut: v2Boyut,
+      durum: r2.durum, hata: r2.hata || null,
+      govdeBasi: typeof r2.ham === "string" ? r2.ham.slice(0, 200) : null,
+      icerikTipi: r2.veri ? typeof r2.veri : "yok",
+      contentDizi: Array.isArray(r2.veri?.content),
+    };
+    await v2TaniKaydet(env, tani);
+    /* surum "v2" istendiyse yedeğe DÜŞÜLMEZ: çağıran eksik olduğunu görsün. */
+    if (surum === "v2") return { ...r2, surum: "v2", v2Tani: tani };
+    const r1 = await tyGet(env,
+      `${TY_BASE}/product/sellers/${S(env)}/products?page=${sayfa}&size=${boyut}`);
+    return { ...r1, surum: "v1", yedekKullanildi: true, v2Tani: tani };
   }
   const r1 = await tyGet(env,
     `${TY_BASE}/product/sellers/${S(env)}/products?page=${sayfa}&size=${boyut}`);
   return { ...r1, surum: "v1" };
+}
+
+/* V2 düşüşlerinin son 20 kaydı. KV yazma kotasını korumak için yalnızca
+   gerçekten düşüş olduğunda yazar; normal turlarda hiç yazmaz. */
+async function v2TaniKaydet(env, tani) {
+  try {
+    const l = await kvOku(env, "v2tani", []);
+    l.unshift(tani);
+    await kvYaz(env, "v2tani", l.slice(0, 20));
+  } catch (_) { /* teşhis kaydı asıl işi durdurmaz */ }
 }
 
 async function sorular(env, { adet = 50 } = {}) {
@@ -307,13 +331,67 @@ async function saglik(env) {
   const durum = await kvOku(env, "durum", {});
   const hatalar = await kvOku(env, "hatalar", []);
   const bildirimler = await kvOku(env, "bildirimler", []);
+  const ayrim = hatalariAyir(hatalar, durum, Date.now());
   return {
     trendyol: { baglanti: c.durum === 200 ? "ok" : "hata", httpDurum: c.durum, sureMs: Date.now() - t0 },
     hepsiburada: { baglanti: env.HB_USER ? "yapilandirildi" : "yapilandirilmadi" },
     sonBasariliKontrol: durum.sonBasarili || null,
     sonKontrol: durum.sonKontrol || null,
-    sonHatalar: hatalar.slice(0, 5),
+    /* sonHatalar artık YALNIZCA aktif hataları taşır. Daha önce geçmiş
+       kayıtları da içerdiği için nöbet ajanı dünün hatasını bugünün hatası
+       sanıp turları "hata" damgalıyordu. Geçmiş ayrı alanda. */
+    sonHatalar: ayrim.aktif,
+    hatalar: {
+      aktif: ayrim.aktif,
+      cozulen: ayrim.cozulen,
+      gecmis: ayrim.gecmis,
+      ozet: ayrim.ozet,
+    },
+    stok: {
+      kritik: durum.stokAz ?? null,
+      guvenilir: !!durum.stokGuvenilir,
+      kapsam: durum.stokSayfaSayisi
+        ? `${durum.stokOkunanSayfa || 0}/${durum.stokSayfaSayisi} sayfa, sürüm ${durum.stokSurum || "?"}`
+        : "henüz taranmadı",
+      uyari: durum.stokGuvenilir ? null : "Tam tur tamamlanmadı veya yedek servisten okundu — bu sayı TOPLAM DEĞİLDİR.",
+    },
+    v2Dususleri: (await kvOku(env, "v2tani", [])).slice(0, 5),
     sonBildirimler: bildirimler.slice(0, 5),
+  };
+}
+
+/* Hataları tarihlerine ve işin sonraki başarısına göre üçe ayırır.
+ * ÇÖZÜLEN: hatadan SONRA aynı iş başarılı olmuş.
+ * AKTİF:   hatadan beri o iş hiç başarılı olmamış — gerçekten bozuk.
+ * GEÇMİŞ:  çözülmüş ve 24 saatten eski.
+ * Hata günlüğü kendini temizlemeyen dönen bir liste olduğu için bu ayrım
+ * olmadan dünün kaydı bugünün arızası gibi okunuyordu. */
+function hatalariAyir(hatalar = [], durum = {}, simdi = Date.now()) {
+  const basari = durum.isBasari || {};
+  const aktif = [], cozulen = [], gecmis = [];
+  for (const h of hatalar) {
+    const t = new Date(h.zaman).getTime();
+    if (!Number.isFinite(t)) continue;
+    const b = basari[h.kaynak] ? new Date(basari[h.kaynak]).getTime() : null;
+    const dakikaOnce = Math.round((simdi - t) / 60000);
+    const kayit = {
+      ...h, dakikaOnce,
+      sonrakiBasari: basari[h.kaynak] || null,
+      ardisikHata: (durum.ardisikHata || {})[h.kaynak] || 0,
+    };
+    if (b && b > t) {
+      (simdi - t > 86_400_000 ? gecmis : cozulen).push(kayit);
+    } else {
+      aktif.push(kayit);
+    }
+  }
+  return {
+    aktif: aktif.slice(0, 10),
+    cozulen: cozulen.slice(0, 5),
+    gecmis: gecmis.slice(0, 5),
+    ozet: aktif.length === 0
+      ? `Aktif hata yok. ${cozulen.length} hata çözüldü, ${gecmis.length} kayıt 24 saatten eski.`
+      : `${aktif.length} AKTİF hata var: ${[...new Set(aktif.map((x) => x.kaynak))].join(", ")}. Ayrıca ${cozulen.length} çözülmüş kayıt.`,
   };
 }
 
@@ -391,17 +469,53 @@ async function isKargoFatura(env, d) {
 }
 
 async function isStok(env, d) {
-  /* 604 ürün tek turda okunmaz (CPU + alt istek sınırı). Her turda bir sayfa. */
+  /* 598 ürün tek turda okunmaz (CPU + alt istek sınırı). Her turda bir sayfa.
+   * Sayımı panelle AYNI eşleyici ve AYNI kritik tanımı üzerinden yapar;
+   * daha önce V1 alan adlarına (p.onSale, p.quantity) bakıyordu ve V2'de
+   * bunlar varyantın içinde olduğu için her sayfada 0 buluyordu. */
   const sayfa = (d.stokSayfa || 0);
   const r = await urunler(env, { sayfa, adet: 100 });
   if (r.durum !== 200) throw new Error(`urun HTTP ${r.durum}${r.hata ? " / " + r.hata : ""}`);
-  const c = r.veri?.content || [];
-  const az = c.filter((p) => p.onSale && (p.quantity || 0) > 0 && (p.quantity || 0) <= 2).length;
+  const sayfaSayisi = Math.max(1, r.veri?.totalPages || 1);
+  const surum = r.surum || "bilinmiyor";
+
+  /* ESKİ SAYAÇ TEMİZLİĞİ: sürüm veya sayfa sayısı değiştiyse önceki dönemden
+   * kalan sayfa sayaçları artık geçersizdir (V1'de 7 sayfa vardı, V2'de 6;
+   * 7. sayfanın eski değeri hiç üzerine yazılmayacağı için toplamda kalıyordu).
+   * SADECE stok sayaçları sıfırlanır — KV'nin tamamına, hata kayıtlarına,
+   * bildirim geçmişine ve görev geçmişine DOKUNULMAZ. */
+  const imza = `${surum}:${sayfaSayisi}`;
+  if (d.stokImza !== imza) {
+    d.stokAzSayfa = {};
+    d.stokAz = 0;
+    d.stokTamTur = false;
+    d.stokImza = imza;
+    d.stokSifirlandi = new Date().toISOString();
+  }
+
+  const satirlar = [];
+  for (const u of (r.veri?.content || [])) {
+    for (const s of urunSatirlari(u)) satirlar.push(s);
+  }
+  const az = satirlar.filter(KRITIK_STOK).length;
   d.stokAzSayfa = { ...(d.stokAzSayfa || {}), [sayfa]: az };
+  /* Yalnızca bu dönemin sayfaları toplanır; aralık dışı eski anahtarlar atılır. */
+  d.stokAzSayfa = Object.fromEntries(
+    Object.entries(d.stokAzSayfa).filter(([k]) => Number(k) < sayfaSayisi));
   d.stokAz = Object.values(d.stokAzSayfa).reduce((a, b) => a + b, 0);
-  d.stokSayfa = (sayfa + 1) % Math.max(1, r.veri?.totalPages || 1);
-  if (d.stokSayfa === 0 && d.stokAz > 0) {
-    await bildirimEkle(env, ONEM.BILGI, `stok-${d.stokAz}`, `Stoğu 1-2 kalan ${d.stokAz} ürün var.`);
+  d.stokOkunanSayfa = Object.keys(d.stokAzSayfa).length;
+  d.stokSayfaSayisi = sayfaSayisi;
+  d.stokSurum = surum;
+  d.stokYedek = !!r.yedekKullanildi;
+  d.stokSayfa = (sayfa + 1) % sayfaSayisi;
+  /* Tam tur: bütün sayfalar en az bir kez okunduysa sayı GÜVENİLİR sayılır.
+   * Kısmi tarama toplam gibi BİLDİRİLMEZ. */
+  if (d.stokOkunanSayfa >= sayfaSayisi) d.stokTamTur = true;
+  d.stokGuvenilir = !!d.stokTamTur && !r.yedekKullanildi;
+
+  if (d.stokSayfa === 0 && d.stokAz > 0 && d.stokGuvenilir) {
+    await bildirimEkle(env, ONEM.BILGI, `stok-${d.stokAz}`,
+      `Stoğu 1-2 kalan ${d.stokAz} varyant var (${sayfaSayisi} sayfanın tamamı tarandı, ${surum}).`);
   }
 }
 
@@ -450,9 +564,25 @@ async function turCalistir(env) {
     try {
       await ISLER[is](env, yeni);
       yeni.sonBasarili = simdi.toISOString();
+      /* İŞ BAZINDA başarı damgası: bir hatanın çözülüp çözülmediği ancak
+         o işin SONRADAN başarılı olmasıyla anlaşılır. */
+      yeni.isBasari = { ...(yeni.isBasari || {}), [is]: simdi.toISOString() };
+      yeni.ardisikHata = { ...(yeni.ardisikHata || {}), [is]: 0 };
     } catch (e) {
       await hataKaydet(env, is, e.message || e);
       yeni.sonHata = { is, zaman: simdi.toISOString() };
+      yeni.isHata = { ...(yeni.isHata || {}), [is]: simdi.toISOString() };
+      const ardisik = ((yeni.ardisikHata || {})[is] || 0) + 1;
+      yeni.ardisikHata = { ...(yeni.ardisikHata || {}), [is]: ardisik };
+      /* GERÇEK KESİNTİ BİLDİRİMİ: tek seferlik takılmayı duyurmaz (yeniden
+         deneme mekanizması zaten devrede), ama üst üste 2 tur başarısızsa
+         servis gerçekten düşmüştür — gece dahil ACİL olarak bildirilir.
+         İmza işin adını taşıdığı için aynı kesinti saatte bir hatırlatılır,
+         her dakika tekrarlanmaz. */
+      if (ardisik >= 2) {
+        await bildirimEkle(env, ONEM.ACIL, `servis-${is}`,
+          `SERVİS HATASI: ${is} kontrolü üst üste ${ardisik} turdur başarısız. Son hata: ${String(e.message || e).slice(0, 120)}`);
+      }
     }
     yeniSon[is] = dakika;
   }
@@ -532,55 +662,100 @@ async function tabloSiparisler(env, { baslangic, bitis } = {}) {
  *       u.brand.name (nesne)
  * Bu eşleyici ikisini de doğru okur; yanlış sürümle boş tablo üretilmez.
  */
-function urunSatiri(u) {
-  const v = Array.isArray(u.variants) && u.variants.length ? u.variants[0] : null;
+/* V2'de bir ürünün BİRDEN FAZLA varyantı olur (renk, beden, kapasite) ve
+ * stok, fiyat, barkod, komisyon, satışta bilgisi HER VARYANTTA ayrıdır.
+ * Yalnızca variants[0]'a bakmak diğer varyantların stoğunu görünmez yapar.
+ * Bu yüzden eşleyici ürün başına BİR DEĞİL, varyant başına BİR satır döner.
+ * V1 yanıtında varyant kavramı yok: orada ürünün kendisi tek satırdır. */
+function urunSatirlari(u) {
   const marka = u.brand && typeof u.brand === "object" ? u.brand.name : u.brand;
   const gorsel = Array.isArray(u.images) && u.images.length ? u.images[0].url : null;
-  if (v) {
-    return {
-      model: u.productMainId || v.stockCode, barkod: v.barcode,
-      ad: kisalt(u.title, 70), stok: Number(v.stock?.quantity) || 0,
-      fiyat: Number(v.price?.salePrice) || 0, satista: !!v.onSale,
-      marka: marka || null, komisyon: Number(v.commission) || null,
-      kilitli: !!v.locked, arsiv: !!v.archived,
-      kategori: u.category?.name || null, gorsel,
-    };
+  const ortak = {
+    model: u.productMainId || null, ad: kisalt(u.title, 70),
+    marka: marka || null, kategori: u.category?.name || u.categoryName || null, gorsel,
+  };
+  const vs = Array.isArray(u.variants) ? u.variants : [];
+  if (vs.length) {
+    return vs.map((v) => ({
+      ...ortak,
+      model: u.productMainId || v.stockCode || null,
+      barkod: v.barcode, stokKodu: v.stockCode || null,
+      stok: Number(v.stock?.quantity) || 0,
+      fiyat: Number(v.price?.salePrice) || 0,
+      satista: !!v.onSale, komisyon: Number(v.commission) || null,
+      kilitli: !!v.locked, arsiv: !!v.archived, surum: "v2",
+    }));
   }
-  return {
-    model: u.productMainId || u.stockCode, barkod: u.barcode,
-    ad: kisalt(u.title, 70), stok: Number(u.quantity) || 0,
-    fiyat: Number(u.salePrice) || 0, satista: !!u.onSale,
-    marka: marka || null, komisyon: null,
-    kilitli: !!u.locked, arsiv: !!u.archived,
-    kategori: u.categoryName || null, gorsel,
+  return [{
+    ...ortak,
+    model: u.productMainId || u.stockCode || null,
+    barkod: u.barcode, stokKodu: u.stockCode || null,
+    stok: Number(u.quantity) || 0,
+    fiyat: Number(u.salePrice) || 0,
+    satista: !!u.onSale, komisyon: null,
+    kilitli: !!u.locked, arsiv: !!u.archived, surum: "v1",
+  }];
+}
+
+/* Kritik stok tek yerde tanımlanır: panel de bildirim de BUNU kullanır. */
+const KRITIK_STOK = (x) => x.satista && x.stok > 0 && x.stok <= 2;
+
+/* Geriye dönük uyumluluk: tek satır isteyen eski çağrılar için. */
+function urunSatiri(u) {
+  const l = urunSatirlari(u);
+  return l.length ? l[0] : {
+    model: null, barkod: null, ad: kisalt(u.title, 70), stok: 0,
+    fiyat: 0, satista: false, marka: null, komisyon: null,
+    kilitli: false, arsiv: false, kategori: null, gorsel: null,
   };
 }
 
+/* SÜRÜM KİLİDİ: ilk sayfa hangi sürümden geldiyse taramanın tamamı o sürümden
+ * okunur. Yarıda sürüm değişirse V1 ve V2 satırları karışır, sayılar anlamsız
+ * olur; onun yerine tarama EKSİK işaretlenip durur. Eksik tarama ASLA toplam
+ * sonuç gibi sunulmaz: tamam alanı false kalır ve kapsam bunu yazar. */
 async function tabloStok(env) {
   const satirlar = [];
-  let sayfa = 0, toplam = 0, sayfaSayisi = 1, eksik = null, okunanSurum = null;
+  let sayfa = 0, toplam = 0, sayfaSayisi = 1, eksik = null;
+  let kilit = null, urunSayisi = 0;
   while (sayfa < sayfaSayisi && sayfa < 14) {
-    const r = await urunler(env, { sayfa, adet: 100 });
-    okunanSurum = r.surum || null;
-    if (r.durum !== 200) { eksik = `ürün sayfa ${sayfa} HTTP ${r.durum}${r.hata ? " / " + r.hata : ""}`; break; }
+    const r = await urunler(env, { sayfa, adet: 100, surum: kilit || undefined });
+    if (r.durum !== 200) {
+      eksik = `ürün sayfa ${sayfa} HTTP ${r.durum}${r.hata ? " / " + r.hata : ""}`;
+      break;
+    }
+    if (kilit && r.surum !== kilit) {
+      eksik = `sayfa ${sayfa} ${r.surum} sürümünden geldi, tarama ${kilit} ile başlamıştı — karışmaması için durduruldu`;
+      break;
+    }
+    kilit = kilit || r.surum || null;
     toplam = r.veri?.totalElements || 0;
     sayfaSayisi = r.veri?.totalPages || 1;
-    for (const u of (r.veri?.content || [])) satirlar.push(urunSatiri(u));
+    for (const u of (r.veri?.content || [])) {
+      urunSayisi++;
+      for (const s of urunSatirlari(u)) satirlar.push(s);
+    }
     sayfa++;
   }
+  if (!eksik && sayfaSayisi > 14) eksik = `${sayfaSayisi} sayfanın yalnızca 14'ü okundu (tur başına sayfa sınırı)`;
   const satista = satirlar.filter((x) => x.satista);
+  const tamam = !eksik && urunSayisi >= toplam && toplam > 0;
   return {
     guncellenme: new Date().toISOString(),
     kapsam: eksik
-      ? `${satirlar.length} ürün okundu, EKSİK: ${eksik}`
-      : (okunanSurum === "v2"
-          ? `${satirlar.length} / ${toplam} ONAYLI ürün — V2 servisi yalnızca onaylı ürünleri döner`
-          : `${satirlar.length} / ${toplam} ürün — tamamı (V1)`),
-    tamam: !eksik && satirlar.length >= toplam,
-    surum: okunanSurum,
-    toplam, satista: satista.length,
-    kritik: satista.filter((x) => x.stok > 0 && x.stok <= 2).length,
+      ? `EKSİK TARAMA — ${urunSayisi}/${toplam} ürün okundu. Sebep: ${eksik}. Bu sayılar TOPLAM DEĞİLDİR.`
+      : (kilit === "v2"
+          ? `${urunSayisi}/${toplam} ONAYLI ürün, ${satirlar.length} varyant — V2 yalnızca onaylı ürünleri döner, onay bekleyenler bu sayıda yok`
+          : `${urunSayisi}/${toplam} ürün, ${satirlar.length} satır — V1 (YEDEK SERVİS, kullanımdan kaldırıldı)`),
+    tamam,
+    surum: kilit,
+    toplam,
+    urunSayisi,
+    varyantSayisi: satirlar.length,
+    satista: satista.length,
+    kritik: satirlar.filter(KRITIK_STOK).length,
     stoksuz: satista.filter((x) => x.stok === 0).length,
+    kritikGuvenilir: tamam,
     eksik, satirlar,
   };
 }
@@ -707,3 +882,7 @@ export default {
     ctx.waitUntil(turCalistir(env));
   },
 };
+
+/* Yalnızca testler için dışa aktarım. Cloudflare Worker çalışma zamanı
+   sadece `default` dışa aktarımını kullanır; bunlar üretimi etkilemez. */
+export { urunSatirlari, urunSatiri, hatalariAyir, KRITIK_STOK, kapiDenetle };
