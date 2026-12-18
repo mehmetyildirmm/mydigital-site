@@ -464,7 +464,7 @@ export async function uretimOtoDenetim(env) {
     `HTTP ${c.status} — ${govde.length} bayt, benzersiz anahtar`);
 
   // --- 2. üzerine yazma engeli (atomik) ---
-  const baska = new TextEncoder().encode(JSON.stringify({ bozma: "denemesi", gun }));
+  const baska = new TextEncoder().encode(JSON.stringify({ bozma: "denemesi", zaman: simdi }));
   const c2 = await uretimIstegi(istekKur(baska, await ozetHesapla(baska)), env);
   ekle("uzerine_yazma_engeli", c2.status === 409 ? "BASARILI" : "BASARISIZ",
     `İkinci yazma HTTP ${c2.status} (409 bekleniyor)`);
