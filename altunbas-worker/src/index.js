@@ -16,6 +16,10 @@
  */
 
 import { ARALIKLAR, sirasiGelenler, ONEM, bildirimGonderilsinMi, buyboxDegerlendir } from "./zamanlayici.js";
+/* Hepsiburada SIT (test) — TAMAMEN AYRI modül, salt okunur, ayrı beyaz liste.
+   Trendyol akışına hiçbir noktada karışmaz. */
+import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
+         hbKategoriler, hbYapilandirildi, hbEksikSecretlar } from "./hepsiburada.js";
 
 const TY_BASE = "https://api.trendyol.com/integration";
 const TY_GW = "https://apigw.trendyol.com/integration";
@@ -338,7 +342,16 @@ async function saglik(env) {
   const ayrim = hatalariAyir(hatalar, durum, Date.now());
   return {
     trendyol: { baglanti: c.durum === 200 ? "ok" : "hata", httpDurum: c.durum, sureMs: Date.now() - t0 },
-    hepsiburada: { baglanti: env.HB_USER ? "yapilandirildi" : "yapilandirilmadi" },
+    hepsiburada: {
+      /* Eski canlı HB_USER denemesi (kullanıcı adı eksik olduğu için 401 veriyordu). */
+      canli: env.HB_USER ? "yapilandirildi" : "yapilandirilmadi",
+      /* Yeni SIT test bağlantısı — ayrı Secret'lar, salt okunur. */
+      sit: hbYapilandirildi(env) ? "yapilandirildi" : "yapilandirilmadi",
+      sitEksikSecretlar: hbEksikSecretlar(env),
+      not: "SIT test ortamıdır, canlı mağaza verisi DEĞİLDİR.",
+      /* geriye dönük uyum: panel bu alanı okuyor */
+      baglanti: hbYapilandirildi(env) ? "sit-hazir" : (env.HB_USER ? "yapilandirildi" : "yapilandirilmadi"),
+    },
     sonBasariliKontrol: durum.sonBasarili || null,
     sonKontrol: durum.sonKontrol || null,
     /* sonHatalar artık YALNIZCA aktif hataları taşır. Daha önce geçmiş
@@ -912,6 +925,18 @@ const ARACLAR = [
     inputSchema: { type: "object", properties: { enFazla: { type: "number" } } } },
   { name: "sistem_durumu", description: "Bağlantı durumu, son başarılı kontrol, hata kayıtları ve bildirim geçmişi.",
     inputSchema: { type: "object", properties: {} } },
+  { name: "hb_sit_test", description: "Hepsiburada SIT (TEST ortami) baglanti ve kimlik dogrulama testi. Basic Auth + User-Agent ile siparis, listeleme ve kategori servislerini tek tek dener, HTTP kodlarini raporlar. SALT OKUNUR. Kimlik bilgisi DONDURMEZ. Canli ortam degildir.",
+    inputSchema: { type: "object", properties: {} } },
+  { name: "hb_sit_siparisler", description: "Hepsiburada SIT TEST siparislerini okur. Gercek magaza siparisi DEGILDIR, test ortami verisidir.",
+    inputSchema: { type: "object", properties: { limit: { type: "number" }, offset: { type: "number" } } } },
+  { name: "hb_sit_siparis_detay", description: "Hepsiburada SIT TEST siparis detayi. Test ortami verisidir.",
+    inputSchema: { type: "object", properties: { siparisNo: { type: "string" } }, required: ["siparisNo"] } },
+  { name: "hb_sit_listeler", description: "Hepsiburada SIT TEST listeleme kayitlari (stok ve fiyat). Test ortami verisidir, canli magaza stogu DEGILDIR.",
+    inputSchema: { type: "object", properties: { limit: { type: "number" }, offset: { type: "number" } } } },
+  { name: "hb_sit_liste_sku", description: "Hepsiburada SIT TEST ortaminda tek bir SKU'nun listeleme kaydi.",
+    inputSchema: { type: "object", properties: { sku: { type: "string" } }, required: ["sku"] } },
+  { name: "hb_sit_kategoriler", description: "Hepsiburada SIT TEST kategori agaci.",
+    inputSchema: { type: "object", properties: { sayfa: { type: "number" }, adet: { type: "number" } } } },
 ];
 
 async function aracCalistir(env, ad, args = {}) {
@@ -926,6 +951,12 @@ async function aracCalistir(env, ad, args = {}) {
     case "tablo_stok": return tabloStok(env, args);
     case "tablo_buybox": return tabloBuybox(env, args);
     case "sistem_durumu": return saglik(env);
+    case "hb_sit_test": return hbBaglantiTesti(env);
+    case "hb_sit_siparisler": return hbSiparisler(env, args);
+    case "hb_sit_siparis_detay": return hbSiparisDetay(env, args);
+    case "hb_sit_listeler": return hbListeler(env, args);
+    case "hb_sit_liste_sku": return hbListeSku(env, args);
+    case "hb_sit_kategoriler": return hbKategoriler(env, args);
     default: return { hata: `bilinmeyen araç: ${ad}` };
   }
 }
