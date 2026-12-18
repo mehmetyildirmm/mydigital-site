@@ -73,13 +73,17 @@ const IZINLI_UCLAR = [
     ad: "siparisler",
     yontem: "GET",
     kalip: /^\/integration\/order\/sellers\/\d+\/orders$/,
-    parametreler: { size: "sayi", status: "durumListesi", startDate: "sayi", endDate: "sayi" },
+    /* page: salt okunur sayfalama. 18.12.2026 canlı testinde tablo_siparisler
+       bu yüzden hiç çalışmıyordu (kapı doğru davranıp reddediyordu). Sayı
+       olarak doğrulanır; yöntem GET, yol ve diğer parametre kısıtları aynen
+       durur, yazma uçları hâlâ beyaz listede YOKTUR. */
+    parametreler: { page: "sayi", size: "sayi", status: "durumListesi", startDate: "sayi", endDate: "sayi" },
   },
   {
     ad: "iadeler",
     yontem: "GET",
     kalip: /^\/integration\/order\/sellers\/\d+\/claims$/,
-    parametreler: { size: "sayi" },
+    parametreler: { page: "sayi", size: "sayi" },
   },
   {
     /* Ürün Filtreleme V1 — 15.10.2026'dan beri kullanım dışına alınıyor,
