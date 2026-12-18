@@ -18,6 +18,8 @@
 import { ARALIKLAR, sirasiGelenler, ONEM, bildirimGonderilsinMi, buyboxDegerlendir } from "./zamanlayici.js";
 /* Hepsiburada SIT (test) — TAMAMEN AYRI modül, salt okunur, ayrı beyaz liste.
    Trendyol akışına hiçbir noktada karışmaz. */
+import { medyaListe, medyaBilgi, medyaOku, medyaOzet, medyaAnahtarDenetle,
+         MedyaRed, MEDYA_IZINLI_ONEKLER } from "./medya.js";
 import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
          hbKategoriler, hbYapilandirildi, hbEksikSecretlar } from "./hepsiburada.js";
 
@@ -415,6 +417,11 @@ async function saglik(env) {
                guncellenme: g.guncellenme,
                kaynak: "Worker'ın kendi put sayacı (ölçüm)" };
     })(),
+    medya: env.MEDYA
+      ? { baglanti: "bagli", kova: "altunbas-medya", erisim: "SALT OKUNUR, token dogrulamali",
+          izinliOnekler: MEDYA_IZINLI_ONEKLER,
+          not: "Yazma ve silme ucu YOKTUR. Herkese acik erisim ve r2.dev YOKTUR." }
+      : { baglanti: "yok", not: "R2 baglamasi (MEDYA) tanimli degil." },
     cizelge: {
       aralikDakika: ARALIKLAR,
       enUzunBeklemeDakika: { siparisler: 2, sorular: 2, iadeler: 4,
@@ -1234,6 +1241,12 @@ const ARACLAR = [
     inputSchema: { type: "object", properties: { sku: { type: "string" } }, required: ["sku"] } },
   { name: "hb_sit_kategoriler", description: "Hepsiburada SIT TEST kategori agaci.",
     inputSchema: { type: "object", properties: { sayfa: { type: "number" }, adet: { type: "number" } } } },
+  { name: "medya_ozet", description: "ALTUNBAS medya kutuphanesi ozeti (Cloudflare R2, kova altunbas-medya). On ek basina nesne sayisi, toplam boyut ve ucretsiz katman kullanimi. SALT OKUNUR.",
+    inputSchema: { type: "object", properties: {} } },
+  { name: "medya_liste", description: "Medya kutuphanesindeki nesneleri sayfa sayfa listeler. onek ile daralt (urun-fotograflari/, kurumsal/logolar/, raporlar/ ...). devam true ise imlec ile sonraki sayfaya gec. SALT OKUNUR.",
+    inputSchema: { type: "object", properties: { onek: { type: "string" }, adet: { type: "number" }, imlec: { type: "string" } } } },
+  { name: "medya_bilgi", description: "Tek bir medya nesnesinin ust bilgisi: boyut, yuklenme zamani, etag, tip. Govde indirmez. SALT OKUNUR.",
+    inputSchema: { type: "object", properties: { anahtar: { type: "string" } }, required: ["anahtar"] } },
 ];
 
 async function aracCalistir(env, ad, args = {}) {
@@ -1255,6 +1268,9 @@ async function aracCalistir(env, ad, args = {}) {
     case "hb_sit_listeler": return hbListeler(env, args);
     case "hb_sit_liste_sku": return hbListeSku(env, args);
     case "hb_sit_kategoriler": return hbKategoriler(env, args);
+    case "medya_ozet": return medyaOzet(env);
+    case "medya_liste": return medyaListe(env, args);
+    case "medya_bilgi": return medyaBilgi(env, args.anahtar);
     default: return { hata: `bilinmeyen araç: ${ad}` };
   }
 }
@@ -1290,6 +1306,21 @@ export default {
       return json({ hata: "yetkisiz" }, 401);
     }
     if (u.pathname === "/durum") return json(await saglik(env));
+
+    /* Medya kütüphanesi — SALT OKUNUR. Yalnızca GET; yazma ve silme ucu YOKTUR.
+       Yetki kapısı yukarıda geçildi, yani token olmadan buraya gelinemez. */
+    if (u.pathname.startsWith("/medya/")) {
+      if (request.method !== "GET") return json({ hata: "yalnizca GET" }, 405);
+      try {
+        const anahtar = decodeURIComponent(u.pathname.slice("/medya/".length));
+        medyaAnahtarDenetle(anahtar);
+        const r = await medyaOku(env, anahtar);
+        return r || json({ hata: "bulunamadi", anahtar }, 404);
+      } catch (e) {
+        if (e instanceof MedyaRed) return json({ hata: "reddedildi", sebep: e.message }, 403);
+        return json({ hata: "medya okunamadi" }, 500);
+      }
+    }
     if (u.pathname === "/mcp" && request.method === "POST") {
       try { return await mcpIstek(request, env); }
       catch (e) { await hataKaydet(env, "mcp", e.message || e); return json({ hata: String(e) }, 500); }

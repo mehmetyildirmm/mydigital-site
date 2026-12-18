@@ -14,6 +14,14 @@ crons = ["* * * * *"]
 binding = "DURUM"
 id = "9d162aa89edf4227b9bf60d846d991ef"
 
+# Medya kütüphanesi: ürün fotoğrafları, kurumsal logolar, tasarım referansları, raporlar.
+# Bucket: altunbas-medya (Standard, ÖZEL — public access kapalı, r2.dev YOK).
+# BAĞLAMA ANAHTAR DEĞİLDİR: burada yalnızca kova adı yazar, hiçbir sır yoktur.
+# Bu blok olmadan otomatik dağıtımlarda panelden eklenen bağlama KAYBOLUR.
+[[r2_buckets]]
+binding = "MEDYA"
+bucket_name = "altunbas-medya"
+
 # Gizli bilgiler BURAYA YAZILMAZ. Cloudflare panelinden Secret olarak girilir:
 #   TY_SELLER_ID, TY_API_KEY, TY_API_SECRET, MCP_TOKEN
 #   (Hepsiburada gelince: HB_MERCHANT_ID, HB_USER, HB_PASS)
