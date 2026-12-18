@@ -1,3 +1,4 @@
+import { rolBul, kullaniciProfili } from "./roller.js";
 /**
  * ALTUNBAŞ AI OFFICE — MOBİL UYGULAMA UCU (PWA)
  *
@@ -259,6 +260,29 @@ export async function uygulamaIstegi(istek, env, durumOku) {
   }
   if (yol === "sw.js") {
     return new Response(PWA_SW, { headers: { ...basliklar, "content-type": "application/javascript; charset=utf-8" } });
+  }
+
+  /* ---- PROFİL UCU: KULLANICININ ROLÜ VE YETKİLERİ ----
+     Kimlik Cloudflare Access'ten gelir; rol KV'den okunur. Kodda gömülü
+     e-posta yoktur. KAPALI DOĞAR: Access yoksa veya rol tanımlı değilse
+     yetki listesi BOŞ döner, yani arayüz hiçbir geliştirme ekranı açmaz.
+     Bu uç yalnızca GÖRÜNÜRLÜK içindir; asıl denetim her istekte sunucuda
+     yeniden yapılır. */
+  if (yol === "profil") {
+    if (istek.method !== "GET") {
+      return Response.json({ hata: "Bu uç yalnızca okur." }, { status: 405 });
+    }
+    const k = await accessDogrula(istek, env);
+    if (!k.gecerli) {
+      return Response.json({ girisVar: false, yetkiler: [], ekranlar: [] },
+        { status: k.kod, headers: basliklar });
+    }
+    const r = await rolBul(env, k.eposta);
+    const profil = kullaniciProfili(r.rol, r.ad);
+    // Rol kodunu istemciye GÖNDERME: arayüz yalnızca yetki listesine bakar,
+    // rol adına göre karar vermeye kalkmasın.
+    delete profil.rol;
+    return Response.json(profil, { headers: basliklar });
   }
 
   /* ---- VERİ UCU: SALT OKUNUR, ACCESS ZORUNLU ---- */
