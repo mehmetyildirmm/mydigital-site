@@ -417,20 +417,57 @@ async function bildirimEkle(env, onem, imza, metin) {
 
 /* --- tek tek işler. Her biri CPU'yu düşük tutmak için az alan okur. --- */
 
+/* CANLI OLARAK DOĞRULANDI (18.12.2026): Trendyol'un sipariş servisindeki
+ * startDate/endDate süzgeci orderDate'e DEĞİL lastModifiedDate'e bakıyor.
+ * 16.12'de verilip bugün "UnDelivered" olan bir sipariş, bugünün penceresinde
+ * dönüyordu ve "yeni sipariş" diye bildiriliyordu. Satıcı panelinde ise bugün
+ * yeni sipariş görünmüyordu — panel haklıydı.
+ * Çözüm: pencere lastModifiedDate'e göre çekilir, ama BUGÜN OLUŞAN sipariş
+ * orderDate'e göre İSTEMCİ TARAFINDA ayıklanır. */
+const SORUNLU_DURUM = new Set(["UnDelivered", "Cancelled", "Returned", "UnPacked"]);
+
+/* İstanbul'da günün başlangıcı. Önceki kod setUTCHours(0,0,0,0) kullanıyordu;
+   bu UTC gece yarısı, yani İstanbul'da 03:00 — gecenin ilk üç saati kaçıyordu. */
+function istanbulGunBasi(simdi = new Date()) {
+  const ist = new Date(simdi.getTime() + 3 * 3600_000);
+  return Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()) - 3 * 3600_000;
+}
+
 async function isSiparisler(env, d) {
-  const gun = new Date(); gun.setUTCHours(0, 0, 0, 0);
-  const r = await siparisler(env, { baslangic: gun.getTime(), bitis: Date.now(), adet: 100 });
+  const gunBasi = istanbulGunBasi();
+  const r = await siparisler(env, { baslangic: gunBasi, bitis: Date.now(), adet: 100 });
   if (r.durum !== 200) throw new Error(`siparis HTTP ${r.durum}`);
   const c = r.veri?.content || [];
+
+  /* Pencerede dönen kayıtları ikiye ayır: bugün OLUŞAN ve bugün GÜNCELLENEN. */
+  const olusan = c.filter((o) => Number(o.orderDate) >= gunBasi);
+  const guncellenen = c.filter((o) => Number(o.orderDate) < gunBasi);
+
   let ciro = 0;
-  for (const o of c) ciro += Number(o.grossAmount) || 0;
-  d.bugunSiparis = c.length;
-  d.bugunCiro = Math.round(ciro * 100) / 100;
+  for (const o of olusan) ciro += Number(o.grossAmount) || 0;
+  d.bugunSiparis = olusan.length;
+  d.bugunBrutCiro = Math.round(ciro * 100) / 100;
+  d.bugunCiro = d.bugunBrutCiro;           /* geriye dönük uyum */
+  d.bugunGuncellenen = guncellenen.length;
+  d.penceredeDonen = c.length;
+
+  /* YENİ SİPARİŞ: yalnızca bugün OLUŞAN sayısı arttıysa. */
   if (d.bugunSiparis > (d.oncekiSiparis ?? d.bugunSiparis)) {
     await bildirimEkle(env, ONEM.ONEMLI, `yeni-siparis-${d.bugunSiparis}`,
-      `Yeni sipariş geldi. Bugün ${d.bugunSiparis} sipariş / ${d.bugunCiro} TL`);
+      `Yeni sipariş geldi. Bugün ${d.bugunSiparis} sipariş / ${d.bugunBrutCiro} TL brüt ciro`);
   }
   d.oncekiSiparis = d.bugunSiparis;
+
+  /* DURUM DEĞİŞİKLİĞİ: eski bir siparişin teslim edilememesi, iptal edilmesi
+     veya iade olması operasyonel olarak önemlidir ve "yeni sipariş" DEĞİLDİR.
+     Daha önce bu olaylar yeni sipariş diye bildiriliyordu. */
+  const sorunlu = guncellenen.filter((o) => SORUNLU_DURUM.has(o.status));
+  for (const o of sorunlu) {
+    await bildirimEkle(env, ONEM.ONEMLI, `durum-${o.orderNumber}-${o.status}`,
+      `Sipariş durumu değişti: ${o.orderNumber} → ${DURUM_TR[o.status] || o.status}. ` +
+      `Sipariş tarihi ${gunTR(o.orderDate)}, tutar ${Number(o.totalPrice) || 0} TL. Bugünkü yeni sipariş DEĞİL.`);
+  }
+  d.bugunSorunluDurum = sorunlu.length;
 }
 
 async function isSorular(env, d) {
@@ -615,6 +652,15 @@ function saatTR(ms) {
   const d = new Date(Number(ms) + 3 * 3600 * 1000);   // +03:00
   return String(d.getUTCHours()).padStart(2, "0") + ":" + String(d.getUTCMinutes()).padStart(2, "0");
 }
+/* Tam tarih (gg.aa.yyyy ss:dd) İstanbul saatiyle. Tabloda yalnızca saat
+   tutulduğu için bir siparişin HANGİ GÜN verildiği görünmüyordu. */
+function gunTR(ms) {
+  if (!ms) return null;
+  const d = new Date(Number(ms) + 3 * 3600 * 1000);   // +03:00
+  const p = (n) => String(n).padStart(2, "0");
+  return `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()} ` +
+         `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+}
 const kisalt = (t, n) => (t ? String(t).slice(0, n) : null);
 
 async function tabloSiparisler(env, { baslangic, bitis } = {}) {
@@ -635,6 +681,11 @@ async function tabloSiparisler(env, { baslangic, bitis } = {}) {
       const komTut = Math.round(tutar * kom) / 100;
       satirlar.push({
         no: o.orderNumber, saat: saatTR(o.orderDate),
+        /* TAM TARİH: pencere lastModifiedDate'e göre süzüldüğü için bir
+           siparişin hangi gün VERİLDİĞİ ayrıca görünmeli. */
+        siparisTarihi: gunTR(o.orderDate),
+        sonDegisim: gunTR(o.lastModifiedDate),
+        siparisDamga: Number(o.orderDate) || null,
         urun: kisalt(l.productName, 70),
         adet: (o.lines || []).reduce((a, x) => a + (Number(x.quantity) || 0), 0),
         tutar, brut: Number(o.grossAmount) || 0,
@@ -649,10 +700,25 @@ async function tabloSiparisler(env, { baslangic, bitis } = {}) {
   }
   return {
     guncellenme: new Date().toISOString(),
-    kapsam: eksik ? `${satirlar.length} sipariş okundu, EKSİK: ${eksik}`
-                  : `${satirlar.length} / ${toplam} sipariş — tamamı`,
+    kapsam: eksik
+      ? `EKSİK TARAMA — ${satirlar.length}/${toplam} sipariş okundu. Sebep: ${eksik}. Bu sayılar TOPLAM DEĞİLDİR.`
+      : `${satirlar.length}/${toplam} sipariş — tamamı. UYARI: Trendyol süzgeci lastModifiedDate'e göre çalışır, ` +
+        `bu listede eski tarihli ama bugün durumu değişen siparişler de bulunur. Gün ayrımı için siparisTarihi alanına bak.`,
     tamam: !eksik && satirlar.length >= toplam,
-    toplam, eksik, satirlar,
+    toplam, eksik,
+    /* Pencerede OLUŞAN ile GÜNCELLENEN ayrımı: panel ikisini karıştırmasın. */
+    ...(baslangic ? (() => {
+      const olusan = satirlar.filter((x) => x.siparisDamga && x.siparisDamga >= baslangic);
+      const ciro = olusan.reduce((a, x) => a + (x.brut || 0), 0);
+      return {
+        penceredeOlusan: olusan.length,
+        penceredeGuncellenen: satirlar.length - olusan.length,
+        olusanBrutCiro: Math.round(ciro * 100) / 100,
+        olusanSiparisTutari: Math.round(olusan.reduce((a, x) => a + (x.tutar || 0), 0) * 100) / 100,
+        tutarNotu: "Bu tutarlar BRÜT CİRO ve SİPARİŞ TUTARI TOPLAMIDIR. Net kâr DEĞİLDİR: alış maliyeti, kargo, reklam ve diğer giderler dahil değildir.",
+      };
+    })() : {}),
+    satirlar,
   };
 }
 
@@ -714,7 +780,7 @@ function urunSatiri(u) {
  * okunur. Yarıda sürüm değişirse V1 ve V2 satırları karışır, sayılar anlamsız
  * olur; onun yerine tarama EKSİK işaretlenip durur. Eksik tarama ASLA toplam
  * sonuç gibi sunulmaz: tamam alanı false kalır ve kapsam bunu yazar. */
-async function tabloStok(env) {
+async function tabloStok(env, { dilim = null, dilimBoyu = 150, satirsiz = false } = {}) {
   const satirlar = [];
   let sayfa = 0, toplam = 0, sayfaSayisi = 1, eksik = null;
   let kilit = null, urunSayisi = 0;
@@ -756,7 +822,27 @@ async function tabloStok(env) {
     kritik: satirlar.filter(KRITIK_STOK).length,
     stoksuz: satista.filter((x) => x.stok === 0).length,
     kritikGuvenilir: tamam,
-    eksik, satirlar,
+    eksik,
+    /* DİLİMLEME: 602 varyantın tamamı tek yanıta sığmıyordu (180.000 karakter
+     * sınırı satır listesini kesiyordu). Özet sayılar HER ZAMAN tüm satırlar
+     * üzerinden hesaplanır; yalnızca döndürülen satır listesi dilimlenir.
+     * Panel dilim dilim çağırarak 602 satırın tamamına ulaşır. */
+    dilimBoyu,
+    dilimSayisi: Math.max(1, Math.ceil(satirlar.length / dilimBoyu)),
+    dilim: dilim == null ? null : Number(dilim),
+    ...(satirsiz
+      ? { satirlar: [], satirNotu: `Satırlar istenmedi. ${satirlar.length} varyant için dilim parametresini kullan.` }
+      : dilim == null
+        ? { satirlar }
+        : (() => {
+            const b = Number(dilim) * dilimBoyu;
+            const parca = satirlar.slice(b, b + dilimBoyu);
+            return {
+              satirlar: parca,
+              satirAraligi: parca.length ? `${b + 1}-${b + parca.length} / ${satirlar.length}` : `boş dilim (${satirlar.length} satır var)`,
+              sonDilim: b + dilimBoyu >= satirlar.length,
+            };
+          })()),
   };
 }
 
@@ -814,10 +900,10 @@ const ARACLAR = [
     inputSchema: { type: "object", properties: { barkodlar: { type: "array", items: { type: "string" } } }, required: ["barkodlar"] } },
   { name: "buybox_fiyat_hesabi", description: "Buybox icin fiyat dusurmenin brut ve net kar etkisini hesaplar. Alis maliyeti verilmezse net kar HESAPLANMAZ. Fiyat degistirmez, sadece hesaplar.",
     inputSchema: { type: "object", properties: { bizimFiyat: { type: "number" }, buyboxFiyat: { type: "number" }, komisyonOrani: { type: "number" }, alisMaliyeti: { type: "number" }, kargoMaliyeti: { type: "number" } }, required: ["bizimFiyat","buyboxFiyat","komisyonOrani"] } },
-  { name: "tablo_siparisler", description: "Panel icin TAM siparis tablosu. Sayfalama Worker icinde doner, ozet satirlar dondurur. kapsam alani kac kaydin okundugunu soyler.",
+  { name: "tablo_siparisler", description: "Panel icin TAM siparis tablosu. DIKKAT: Trendyol suzgeci lastModifiedDate'e gore calisir, bu yuzden eski tarihli ama bugun durumu degisen siparisler de doner. Gun ayrimi icin satirdaki siparisTarihi alanina ve ozetteki penceredeOlusan/penceredeGuncellenen sayilarina bak. Tutarlar brut cirodur, net kar DEGILDIR.",
     inputSchema: { type: "object", properties: { baslangic: { type: "number" }, bitis: { type: "number" } } } },
-  { name: "tablo_stok", description: "Panel icin TAM urun/stok tablosu. 604 urunun tamami sayfa sayfa okunur, ozet satirlar doner.",
-    inputSchema: { type: "object", properties: {} } },
+  { name: "tablo_stok", description: "Panel icin TAM urun/stok tablosu. 598 onayli urunun tamami sayfa sayfa okunur; her VARYANT icin bir satir doner (602 varyant). Ozet sayilar her zaman TUM satirlar uzerinden hesaplanir. Satir listesi tek yanita sigmadigi icin dilim parametresiyle parca parca alinir: dilim=0,1,2... dilimSayisi kadar. satirsiz=true yalnizca ozeti doner. tamam=false ise tarama EKSIKTIR, sayilari toplam gibi kullanma.",
+    inputSchema: { type: "object", properties: { dilim: { type: "number" }, dilimBoyu: { type: "number" }, satirsiz: { type: "boolean" } } } },
   { name: "tablo_buybox", description: "Panel icin buybox tablosu: satistaki TUM urunler 10'arli gruplarla okunur. kapsam alani kac urun okundugunu soyler.",
     inputSchema: { type: "object", properties: { enFazla: { type: "number" } } } },
   { name: "sistem_durumu", description: "Bağlantı durumu, son başarılı kontrol, hata kayıtları ve bildirim geçmişi.",
@@ -833,7 +919,7 @@ async function aracCalistir(env, ad, args = {}) {
     case "trendyol_buybox": return buybox(env, args);
     case "buybox_fiyat_hesabi": return buyboxDegerlendir(args);
     case "tablo_siparisler": return tabloSiparisler(env, args);
-    case "tablo_stok": return tabloStok(env);
+    case "tablo_stok": return tabloStok(env, args);
     case "tablo_buybox": return tabloBuybox(env, args);
     case "sistem_durumu": return saglik(env);
     default: return { hata: `bilinmeyen araç: ${ad}` };
