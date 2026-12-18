@@ -312,8 +312,16 @@ export function hbTestSiparisGovdeDenetle(govde, merchantId) {
       if (!HB_GOVDE_KALEM.has(a)) return { hata: `izin verilmeyen LineItems[${i}] alanı: ${a}` };
     }
     if (!k.Sku || typeof k.Sku !== "string") return { hata: `LineItems[${i}].Sku zorunludur` };
-    if (k.MerchantId !== merchantId) {
-      return { hata: `LineItems[${i}].MerchantId yoldaki merchantId ile aynı olmalı` };
+    /* SIT merchant id bir Secret'tir ve hicbir arac onu dondurmez; cagiranin
+       dogru degeri BILMESI MUMKUN DEGILDIR. 18.12.2026'da bu yuzden bir test
+       siparisi gonderilemedi. Cozum degeri acmak degil, cagirandan hic
+       istememektir: alan bossa Worker kendisi doldurur. Dolu ve FARKLIysa
+       yine reddedilir — guvenlik ozelligi korunur. */
+    if (k.MerchantId === undefined || k.MerchantId === null || k.MerchantId === "") {
+      k.MerchantId = merchantId;
+    } else if (k.MerchantId !== merchantId) {
+      return { hata: `LineItems[${i}].MerchantId yapılandırılmış SIT merchant id ile aynı değil. ` +
+        `Bu alanı hiç göndermeyin; Worker doğru değeri kendisi koyar.` };
     }
     const adet = k.Quantity === undefined ? 0 : k.Quantity;
     if (!Number.isInteger(adet) || adet < 0 || adet > 5) {
