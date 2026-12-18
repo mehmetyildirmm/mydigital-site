@@ -1351,6 +1351,20 @@ async function tabloSiparisler(env, { baslangic, bitis } = {}) {
       return {
         penceredeOlusan: olusan.length,
         penceredeGuncellenen: satirlar.length - olusan.length,
+        /* TUTARLILIK (18.12.2026): penceredeOlusan, ÇAĞIRANIN verdiği baslangic
+           sınırına göredir. orderDate ise İstanbul duvar saatidir. Çağıran gerçek
+           UTC sınırı verirse önceki günün 21:00-24:00 siparişleri "bugün" sayılır.
+           Worker'ın kendi bugun özeti duvarGunBasi() kullanır. İki yol farklı
+           cevap vermesin diye duvar saatine göre sayı da AYRICA verilir. */
+        duvarGunuOlusan: (() => {
+          const db = duvarGunBasi();
+          return satirlar.filter((x) => x.siparisDamga && x.siparisDamga >= db).length;
+        })(),
+        duvarGunuNotu:
+          "duvarGunuOlusan = İstanbul duvar saatiyle BUGÜN verilmiş sipariş satırı " +
+          "sayısı; Worker'ın bugun.paketAdedi ile AYNI tanım. penceredeOlusan ise " +
+          "çağıranın baslangic sınırına göredir. İkisi farklıysa sınır farkındandır, " +
+          "veri hatası değildir; günlük rapor için duvarGunuOlusan kullanılmalıdır.",
         olusanBrutCiro: Math.round(ciro * 100) / 100,
         olusanSiparisTutari: Math.round(olusan.reduce((a, x) => a + (x.tutar || 0), 0) * 100) / 100,
         tutarNotu: "Bu tutarlar BRÜT CİRO ve SİPARİŞ TUTARI TOPLAMIDIR. Net kâr DEĞİLDİR: alış maliyeti, kargo, reklam ve diğer giderler dahil değildir.",
