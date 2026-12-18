@@ -379,6 +379,31 @@ async function medyaDurum(env) {
     };
     env2.dogrulama = env2.toplamNesne === 2893 ? "TAM"
       : `FARK: beklenen 2893, bulunan ${env2.toplamNesne}`;
+
+    /* BAĞLANTI TESTİ: gerçek bir ürün fotoğrafını R2'den oku.
+       En çok satan ürünümüz CEG 7304 X espresso makinesi. Gövde indirilir,
+       ilk baytları JPEG imzasıyla karşılaştırılır. Dosya kaydedilmez. */
+    try {
+      const t0 = Date.now();
+      const deneme = "urun-fotograflari/8690842569821_1.jpg";
+      const o = await env.MEDYA.get(deneme);
+      if (!o) {
+        env2.baglantiTesti = { anahtar: deneme, sonuc: "BULUNAMADI" };
+      } else {
+        const ab = await o.arrayBuffer();
+        const b = new Uint8Array(ab.slice(0, 3));
+        const jpeg = b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF;
+        env2.baglantiTesti = {
+          anahtar: deneme, sonuc: jpeg ? "BAŞARILI" : "BOZUK",
+          bayt: ab.byteLength, sureMs: Date.now() - t0,
+          imza: jpeg ? "JPEG (FF D8 FF)" : "tanınmadı",
+          urun: "Beko CEG 7304 X CaffeExperto — 90 günde 79 satış",
+          not: "Salt okuma. Dosya değiştirilmedi, kopyalanmadı, kaydedilmedi.",
+        };
+      }
+    } catch (e) {
+      env2.baglantiTesti = { sonuc: "HATA", sebep: String(e && e.message || e).slice(0, 120) };
+    }
     await kvYaz(env, "medya:envanter", env2);
     return { ...taban, envanter: { ...env2, onbellekten: false } };
   } catch (e) {
