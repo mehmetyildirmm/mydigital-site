@@ -15,36 +15,62 @@
  */
 
 export const ARALIKLAR = {
-  siparisler: 2,
-  sorular: 2,
-  iadeler: 5,
-  kargoFatura: 5,
-  stok: 10,
-  buybox: 15,
+  siparisler: 3,
+  sorular: 5,
+  iadeler: 15,
+  kargoFatura: 15,
+  stok: 21,
+  buybox: 30,
 };
 
-/* Ağır işler tek başına çalışır (alt istek ve CPU sınırı); hafif işler
-   aynı turda birlikte çalışabilir. */
+/* Ağır işler tek başına çalışır (alt istek ve CPU sınırı). */
 export const AGIR = new Set(["stok", "buybox"]);
 const TUR_BASINA_HAFIF = 3;
 
+/* DETERMİNİSTİK ÇİZELGE (18.12.2026)
+ *
+ * Önceki sürüm hangi işin sırasının geldiğini KV'deki `sonCalisma` alanından
+ * okuyordu. Bu alan her turda değiştiği için durum belgesi her turda "değişmiş"
+ * sayılıyor ve KV'ye yazılıyordu: günde 1.224 yazma, ücretsiz plan sınırı 1.000.
+ *
+ * Artık sıra doğrudan dakikadan hesaplanır. KV'den hiçbir çizelge bilgisi
+ * okunmaz ve yazılmaz; durum belgesi yalnızca GERÇEK veri değiştiğinde veya
+ * 15 dakikalık damga turunda yazılır.
+ *
+ * Kaymalar ve aralıklar, SİPARİŞ kontrolünün hiç aksamaması için seçildi:
+ * stok (21 dk, faz 4) ve buybox (30 dk, faz 13) aralıkları 3'ün katı ya da
+ * 3'e göre sabit kalıntılı olduğundan, siparişlerin çalıştığı dakikalara
+ * (3'ün katları) HİÇBİR ZAMAN düşmezler. Ağır iş alt istek sınırı yüzünden
+ * turu tek başına aldığı için bu önemlidir. */
+export const FAZ = {
+  siparisler: 0,
+  sorular: 1,
+  iadeler: 2,
+  kargoFatura: 8,
+  stok: 4,
+  buybox: 13,
+};
+
 /**
  * Bu dakikada hangi işler çalışmalı?
- * Sırası gelenler arasından en çok gecikmiş olan önce alınır.
- * Ağır bir iş seçilirse o turda başka iş çalışmaz.
+ * Yalnızca dakikaya bakar; KV durumu gerekmez.
+ * sonCalisma verilirse YALNIZCA kesinti sonrası telafi için kullanılır:
+ * bir iş kendi aralığının iki katından uzun süredir çalışmadıysa öne alınır.
  */
 export function sirasiGelenler(dakika, sonCalisma = {}) {
   const adaylar = [];
   for (const [ad, aralik] of Object.entries(ARALIKLAR)) {
+    const faz = FAZ[ad] || 0;
+    const sirasi = ((dakika - faz) % aralik + aralik) % aralik === 0;
     const son = sonCalisma[ad];
     const gecen = son == null ? Infinity : dakika - son;
-    if (gecen >= aralik) adaylar.push({ ad, gecikme: gecen - aralik, aralik });
+    const telafi = son != null && gecen >= aralik * 2;  /* kesinti sonrası telafi */
+    if (sirasi || telafi) adaylar.push({ ad, gecikme: gecen - aralik, aralik });
   }
   if (!adaylar.length) return [];
   adaylar.sort((a, b) => b.gecikme - a.gecikme || a.aralik - b.aralik);
   const agir = adaylar.find((a) => AGIR.has(a.ad));
   const hafifler = adaylar.filter((a) => !AGIR.has(a.ad)).slice(0, TUR_BASINA_HAFIF);
-  // Ağır iş çok geciktiyse (iki katı) onu tek başına çalıştır, yoksa hafifleri geçir.
   if (agir && (!hafifler.length || agir.gecikme >= agir.aralik)) return [agir.ad];
   if (hafifler.length) return hafifler.map((a) => a.ad);
   return agir ? [agir.ad] : [];

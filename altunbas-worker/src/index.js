@@ -429,11 +429,26 @@ function hatalariAyir(hatalar = [], durum = {}, simdi = Date.now()) {
 
 /* ---------- Cron: merkezi zamanlayıcı ---------- */
 
-/* KV yazmayı 1.000/gün sınırında tutmak için: durum sadece DEĞİŞTİĞİNDE,
-   "son kontrol" damgası 15 dakikada bir yazılır. */
+/* KV yazmayı 1.000/gün sınırında tutmak için: durum sadece GERÇEK VERİ
+   değiştiğinde, "son kontrol" damgası ise 15 dakikada bir yazılır.
+
+   DÜZELTME 18.12.2026 — KV TÜKETİMİ
+   Önceki sürüm karşılaştırmadan yalnızca sonKontrol ve sonTur alanlarını
+   çıkarıyordu. Ama sonCalisma, sonBasarili ve isBasari alanları da HER
+   BAŞARILI TURDA değişiyordu; bu yüzden "değişti" neredeyse her zaman doğru
+   çıkıyor ve durum belgesi her turda yazılıyordu. Ölçüm: günde 1.224 yazma,
+   ücretsiz plan sınırı 1.000. Bu alanlar artık karşılaştırma dışında; yazılan
+   belgede yine duruyorlar, sadece tek başlarına yazmayı tetiklemiyorlar. */
+const DAMGA_ALANLARI = ["sonKontrol", "sonTur", "sonCalisma", "sonBasarili", "isBasari"];
+
+function damgasiz(o) {
+  const k = { ...o };
+  for (const a of DAMGA_ALANLARI) delete k[a];
+  return JSON.stringify(k);
+}
+
 async function durumYaz(env, eski, yeni, zorla = false) {
-  const degisti = JSON.stringify({ ...eski, sonKontrol: 0, sonTur: 0 }) !==
-                  JSON.stringify({ ...yeni, sonKontrol: 0, sonTur: 0 });
+  const degisti = damgasiz(eski) !== damgasiz(yeni);
   if (degisti || zorla) { await kvYaz(env, "durum", yeni); return true; }
   return false;
 }
