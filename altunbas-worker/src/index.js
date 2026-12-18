@@ -340,6 +340,20 @@ async function saglik(env) {
   const hatalar = await kvOku(env, "hatalar", []);
   const bildirimler = await kvOku(env, "bildirimler", []);
   const ayrim = hatalariAyir(hatalar, durum, Date.now());
+  /* Hepsiburada SIT yoklaması. Her çağrıda ağa çıkmasın diye sonucu 15 dakika
+     KV'de tutar; araç listesi tazelenene kadar canlı testin tek yolu bu. */
+  let hbYoklama = null;
+  if (hbYapilandirildi(env)) {
+    const onbellek = await kvOku(env, "hbsit:yoklama", null);
+    const taze = onbellek && (Date.now() - new Date(onbellek.zaman).getTime() < 15 * 60_000);
+    if (taze) {
+      hbYoklama = { ...onbellek, onbellekten: true };
+    } else {
+      const t = await hbBaglantiTesti(env);
+      hbYoklama = { zaman: new Date().toISOString(), ...t, onbellekten: false };
+      try { await kvYaz(env, "hbsit:yoklama", hbYoklama); } catch (_) { /* yoklama asıl işi durdurmaz */ }
+    }
+  }
   return {
     trendyol: { baglanti: c.durum === 200 ? "ok" : "hata", httpDurum: c.durum, sureMs: Date.now() - t0 },
     hepsiburada: {
@@ -349,6 +363,7 @@ async function saglik(env) {
       sit: hbYapilandirildi(env) ? "yapilandirildi" : "yapilandirilmadi",
       sitEksikSecretlar: hbEksikSecretlar(env),
       not: "SIT test ortamıdır, canlı mağaza verisi DEĞİLDİR.",
+      sitYoklama: hbYoklama,
       /* geriye dönük uyum: panel bu alanı okuyor */
       baglanti: hbYapilandirildi(env) ? "sit-hazir" : (env.HB_USER ? "yapilandirildi" : "yapilandirilmadi"),
     },
