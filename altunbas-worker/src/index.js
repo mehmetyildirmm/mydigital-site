@@ -1284,13 +1284,6 @@ async function tabloBuybox(env, { enFazla = 250, hazirStok = null } = {}) {
 }
 
 const ARACLAR = [
-  { name: "medya_ozet", description: "ALTUNBAS medya kutuphanesi ozeti (Cloudflare R2, kova altunbas-medya). On ek basina nesne sayisi, toplam boyut ve ucretsiz katman kullanimi. SALT OKUNUR.",
-    inputSchema: { type: "object", properties: {} } },
-  { name: "medya_liste", description: "Medya kutuphanesindeki nesneleri sayfa sayfa listeler. onek ile daralt (urun-fotograflari/, kurumsal/logolar/, raporlar/ ...). devam true ise imlec ile sonraki sayfaya gec. SALT OKUNUR.",
-    inputSchema: { type: "object", properties: { onek: { type: "string" }, adet: { type: "number" }, imlec: { type: "string" } } } },
-  { name: "medya_bilgi", description: "Tek bir medya nesnesinin ust bilgisi: boyut, yuklenme zamani, etag, tip. Govde indirmez. SALT OKUNUR.",
-    inputSchema: { type: "object", properties: { anahtar: { type: "string" } }, required: ["anahtar"] } },
-
   { name: "trendyol_siparisler", description: "Trendyol siparişlerini okur. durum: Created, Picking, Invoiced, Shipped, Delivered, Cancelled. baslangic/bitis: epoch ms.",
     inputSchema: { type: "object", properties: { durum: { type: "string" }, baslangic: { type: "number" }, bitis: { type: "number" }, adet: { type: "number" } } } },
   { name: "trendyol_iadeler", description: "Trendyol iade/talep kayıtlarını sebepleriyle okur.",
@@ -1324,7 +1317,15 @@ const ARACLAR = [
   { name: "hb_sit_liste_sku", description: "Hepsiburada SIT TEST ortaminda tek bir SKU'nun listeleme kaydi.",
     inputSchema: { type: "object", properties: { sku: { type: "string" } }, required: ["sku"] } },
   { name: "hb_sit_kategoriler", description: "Hepsiburada SIT TEST kategori agaci.",
-    inputSchema: { type: "object", properties: { sayfa: { type: "number" }, adet: { type: "number" } } } },];
+    inputSchema: { type: "object", properties: { sayfa: { type: "number" }, adet: { type: "number" } } } },
+  { name: "medya_ozet", description: "ALTUNBAS medya kutuphanesi ozeti (Cloudflare R2, kova altunbas-medya). On ek basina nesne sayisi, toplam boyut ve ucretsiz katman kullanimi. SALT OKUNUR.",
+    inputSchema: { type: "object", properties: {} } },
+  { name: "medya_liste", description: "Medya kutuphanesindeki nesneleri sayfa sayfa listeler. onek ile daralt (urun-fotograflari/, kurumsal/logolar/, raporlar/ ...). devam true ise imlec ile sonraki sayfaya gec. SALT OKUNUR.",
+    inputSchema: { type: "object", properties: { onek: { type: "string" }, adet: { type: "number" }, imlec: { type: "string" } } } },
+  { name: "medya_bilgi", description: "Tek bir medya nesnesinin ust bilgisi: boyut, yuklenme zamani, etag, tip. Govde indirmez. SALT OKUNUR.",
+    inputSchema: { type: "object", properties: { anahtar: { type: "string" } }, required: ["anahtar"] } },
+
+];
 
 
 async function aracCalistir(env, ad, args = {}) {
