@@ -587,7 +587,44 @@ async function bildirimEkle(env, onem, imza, metin) {
  * dönüyordu ve "yeni sipariş" diye bildiriliyordu. Satıcı panelinde ise bugün
  * yeni sipariş görünmüyordu — panel haklıydı.
  * Çözüm: pencere lastModifiedDate'e göre çekilir, ama BUGÜN OLUŞAN sipariş
- * orderDate'e göre İSTEMCİ TARAFINDA ayıklanır. */
+ * orderDate'e göre İSTEMCİ TARAFINDA ayıklanır.
+ *
+ * 18.12.2026 — KÖK SEBEP BULUNDU.
+ * Trendyol'un döndüğü orderDate alanı İstanbul yerel saatini UTC'ymiş gibi
+ * yazıyor: orderDate, paketin gerçek oluşma anından TAM +3 SAAT ileride.
+ * 6 iptal kaydında ölçüldü, altısında da 2,98-3,00 saat:
+ *   11887178365 2,9967 · 11888240972 2,9908 · 11883356621 2,9813
+ *   11874640157 2,9914 · 11876193721 2,9997 · 11873926935 2,9998
+ * Sonucu: 17.12 saat 21:00-24:00 arasında verilen bir sipariş, orderDate'e
+ * göre 18.12 00:00-03:00'e düşüyor ve "BUGÜN VERİLEN SİPARİŞ" sayılıyordu.
+ * 18.12 07:15'te gelen "bugün 1 sipariş / 4.562,98 TL" bildiriminin sebebi
+ * budur. Gün ilerleyince o sipariş artık değişmediği için lastModifiedDate
+ * penceresinden de düştü ve sayı 0'a indi — iki belirti, tek kök sebep.
+ *
+ * Çözüm: orderDate TEK BAŞINA kullanılmaz. Paketin kendi oluşma kayıtları
+ * (originShipmentDate ve packageHistories[0].createdDate) varsa onlar esastır. */
+
+/** Siparişin GERÇEK oluşma anı (epoch ms).
+ *  orderDate +3 saat kaydırılmış olabildiği için paketin kendi kayıtları
+ *  esas alınır; hiçbiri yoksa orderDate'e düşülür ve bu durum işaretlenir. */
+export function siparisAni(o) {
+  const adaylar = [];
+  const ekle = (v) => { const n = Number(v); if (Number.isFinite(n) && n > 0) adaylar.push(n); };
+  ekle(o?.originShipmentDate);
+  const gecmis = Array.isArray(o?.packageHistories) ? o.packageHistories : [];
+  for (const h of gecmis) ekle(h?.createdDate);
+  if (!adaylar.length) return Number(o?.orderDate) || 0;
+  const enErken = Math.min(...adaylar);
+  const ham = Number(o?.orderDate);
+  return Number.isFinite(ham) && ham > 0 ? Math.min(enErken, ham) : enErken;
+}
+
+/** orderDate ile gerçek an arasındaki kayma (ms). Teşhis için. */
+export function siparisKaymasi(o) {
+  const ham = Number(o?.orderDate);
+  const ger = siparisAni(o);
+  return (Number.isFinite(ham) && ham > 0 && ger > 0) ? ham - ger : null;
+}
 const SORUNLU_DURUM = new Set(["UnDelivered", "Cancelled", "Returned", "UnPacked"]);
 
 /* İstanbul'da günün başlangıcı. Önceki kod setUTCHours(0,0,0,0) kullanıyordu;
@@ -604,8 +641,8 @@ async function isSiparisler(env, d) {
   const c = r.veri?.content || [];
 
   /* Pencerede dönen kayıtları ikiye ayır: bugün OLUŞAN ve bugün GÜNCELLENEN. */
-  const olusan = c.filter((o) => Number(o.orderDate) >= gunBasi);
-  const guncellenen = c.filter((o) => Number(o.orderDate) < gunBasi);
+  const olusan = c.filter((o) => siparisAni(o) >= gunBasi);
+  const guncellenen = c.filter((o) => siparisAni(o) < gunBasi);
 
   let ciro = 0;
   for (const o of olusan) ciro += Number(o.grossAmount) || 0;
@@ -651,9 +688,66 @@ async function isSiparisler(env, d) {
   for (const o of sorunlu) {
     await bildirimEkle(env, ONEM.ONEMLI, `durum-${o.orderNumber}-${o.status}`,
       `Sipariş durumu değişti: ${o.orderNumber} → ${DURUM_TR[o.status] || o.status}. ` +
-      `Sipariş tarihi ${gunTR(o.orderDate)}, tutar ${Number(o.totalPrice) || 0} TL. Bugünkü yeni sipariş DEĞİL.`);
+      `Sipariş tarihi ${gunTR(siparisAni(o))}, tutar ${Number(o.totalPrice) || 0} TL. Bugünkü yeni sipariş DEĞİL.`);
   }
   d.bugunSorunluDurum = sorunlu.length;
+
+  /* ÜÇ OLAY AYRI İZLENİR — yöneticinin kuralı:
+       1) YENİ SİPARİŞ        : bugün oluşan
+       2) DURUM DEĞİŞİKLİĞİ   : eski sipariş, bugün durumu değişti
+       3) İPTAL               : ayrı sorgu gerekir (aşağıdaki isIptaller)
+     Üçü tek sayıda toplanmaz; panel ve raporlar üçünü ayrı okur. */
+  d.olaylar = {
+    gun: bugunGun,
+    yeniSiparis: { adet: olusan.length, nolar, brutCiro: d.bugunBrutCiro },
+    durumDegisikligi: {
+      adet: sorunlu.length,
+      nolar: sorunlu.map((o) => String(o.orderNumber)).sort(),
+      not: "Eski tarihli siparişlerin bugünkü durum değişikliği. Yeni sipariş DEĞİLDİR."
+    },
+    not: "İptaller ayrı sorgu ile izlenir; varsayılan sipariş listesinde GÖRÜNMEZLER."
+  };
+
+  /* TEŞHİS: orderDate kayması hâlâ sürüyor mu? Kayma değişirse haberimiz olsun. */
+  const kaymalar = c.map(siparisKaymasi).filter((n) => n !== null);
+  if (kaymalar.length) {
+    const ort = Math.round(kaymalar.reduce((a, b) => a + b, 0) / kaymalar.length);
+    d.orderDateKaymasiMs = ort;
+    d.orderDateKaymasiSaat = Number((ort / 3600000).toFixed(2));
+  }
+}
+
+/* İPTALLER — 18.12.2026'da keşfedildi: iptal edilen siparişler durum
+   süzgeci OLMADAN yapılan sorguda HİÇ DÖNMÜYOR. Yani iptaller şimdiye kadar
+   tamamen görünmezdi; ciro rakamları iptalleri hiç görmüyordu.
+   Bu yüzden ayrı bir iş olarak sorgulanır. */
+async function isIptaller(env, d) {
+  const bitis = Date.now();
+  const baslangic = bitis - 7 * 24 * 3600_000;
+  const r = await siparisler(env, { baslangic, bitis, adet: 100, durum: "Cancelled" });
+  if (r.durum !== 200) { d.iptalDurum = "erisilemedi"; return; }
+  const c = r.veri?.content || [];
+  const gunBasi = istanbulGunBasi();
+  const bugunIptal = c.filter((o) => {
+    const t = Number(o.lastModifiedDate) || siparisAni(o);
+    return t >= gunBasi;
+  });
+  const tutar = Math.round(bugunIptal.reduce((a, o) => a + (Number(o.totalPrice) || 0), 0) * 100) / 100;
+  d.iptalDurum = "ok";
+  d.iptal7Gun = c.length;
+  d.bugunIptal = { adet: bugunIptal.length, tutar,
+    nolar: bugunIptal.map((o) => String(o.orderNumber)).sort() };
+
+  const bugunGun = istanbulGunu();
+  const onceki = (d.iptalIzi && d.iptalIzi.gun === bugunGun) ? (d.iptalIzi.nolar || []) : [];
+  const yeniIptal = d.bugunIptal.nolar.filter((n) => !onceki.includes(n));
+  if (yeniIptal.length) {
+    await bildirimEkle(env, ONEM.ONEMLI, `iptal-${bugunGun}-${yeniIptal.join("-")}`,
+      `Sipariş İPTAL edildi: ${yeniIptal.join(", ")}. ` +
+      `Bugün toplam ${d.bugunIptal.adet} iptal / ${tutar} TL. ` +
+      `Bu tutar brüt ciroya DAHİL DEĞİLDİR.`);
+  }
+  d.iptalIzi = { gun: bugunGun, nolar: d.bugunIptal.nolar };
 }
 
 async function isSorular(env, d) {
@@ -772,6 +866,7 @@ async function isBuybox(env, d) {
 const ISLER = {
   siparisler: isSiparisler, sorular: isSorular, iadeler: isIadeler,
   kargoFatura: isKargoFatura, stok: isStok, buybox: isBuybox,
+  iptaller: isIptaller,
 };
 
 async function turCalistir(env) {

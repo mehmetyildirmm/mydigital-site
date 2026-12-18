@@ -21,13 +21,15 @@ export const ARALIKLAR = {
   kargoFatura: 3,
   stok: 8,
   buybox: 12,
+  /* İptaller: varsayılan sipariş sorgusunda GÖRÜNMEZLER, ayrı sorgu gerekir.
+     6 dakika, mevcut işlerin hiçbirini yavaşlatmadan boş dakikalara oturur. */
+  iptaller: 6,
 };
 
 /* Alt istek maliyeti (ölçülen). Cloudflare sınırı çağrı başına 50;
    40'ta tutup 10 pay bırakıyoruz. */
 export const ALT_ISTEK = {
-  siparisler: 1, sorular: 1, iadeler: 1, kargoFatura: 2, stok: 7, buybox: 26,
-};
+  siparisler: 1, sorular: 1, iadeler: 1, kargoFatura: 2, stok: 7, buybox: 26, iptaller: 1 };
 const BUTCE = 40;
 
 /* Yalnızca buybox turu tek başına alır: 26 alt istek ve en ağır JSON ayrıştırma
@@ -62,8 +64,7 @@ export const FAZ = {
   iadeler: 1,
   kargoFatura: 2,
   stok: 5,
-  buybox: 11,
-};
+  buybox: 11, iptaller: 3 };
 
 /**
  * Bu dakikada hangi işler çalışmalı?
