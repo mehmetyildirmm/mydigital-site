@@ -23,8 +23,9 @@
    bilerek YOKTUR. */
 export const HB_IZINLI_SUNUCULAR = new Set([
   "oms-external-sit.hepsiburada.com",
-  /* STUB: yalnızca test siparişi üretir. Canlı karşılığı YOKTUR. */
-  "oms-stub-external-sit.hepsiburada.com",
+  /* 18.12.2026 21:20 — oms-stub-external-sit KALDIRILDI. Test siparisi
+     olusturuldu (90000000001), dogrulandi, is bitti. Beyaz liste yeniden
+     YALNIZCA GET. Yeniden gerekirse Mehmet Bey'in yeni onayiyla acilir. */
   "listing-external-sit.hepsiburada.com",
   "mpop-sit.hepsiburada.com",
 ]);
@@ -60,17 +61,9 @@ export const HB_IZINLI_UCLAR = [
     kalip: /^\/listings\/merchantid\/[A-Za-z0-9-]{1,64}\/sku\/[A-Za-z0-9._-]{1,64}$/,
     parametreler: {},
   },
-  {
-    /* TEK YAZMA UCU — resmi dokumana gore (22.10.2026 surumu).
-       Zorunlu alanlar: merchantId (yol), LineItems, LineItems[].MerchantId,
-       LineItems[].Sku. Yol camelCase'dir; oms-external'daki lowercase
-       /merchantid/ ile KARISTIRILMAMALIDIR. */
-    ad: "test-siparisi-olustur",
-    yontem: "POST",
-    sunucu: "oms-stub-external-sit.hepsiburada.com",
-    kalip: /^\/orders\/merchantId\/[A-Za-z0-9-]{1,64}$/,
-    parametreler: {},
-  },
+  /* TEK YAZMA UCU (test-siparisi-olustur) 18.12.2026 21:20'de KALDIRILDI.
+     Gorev tamamlandi: SIT stub'a tek test siparisi gonderildi, GET ile
+     dogrulandi. Uc acik birakilmaz. Kod asagida duruyor ama kapi gecirmez. */
   {
     ad: "kategoriler",
     yontem: "GET",
@@ -78,6 +71,14 @@ export const HB_IZINLI_UCLAR = [
     parametreler: { page: "sayi", size: "sayi", leaf: "mantik" },
   },
 ];
+
+/** Merchant id bir parola degildir ama kimligi acar; yanitlarda, hatalarda ve
+    kuru calistirma URL'lerinde maskelenir. 18.12.2026'da kuru calistirma
+    ciktisinda aciktan gorundugu fark edildi. */
+export function hbMaskele(metin, merchantId) {
+  if (typeof metin !== "string" || !merchantId) return metin;
+  return metin.split(merchantId).join("<MERCHANT>");
+}
 
 function hbParametreGecerli(tur, deger) {
   if (tur === "sayi") return /^\d{1,9}$/.test(deger);
@@ -353,7 +354,8 @@ export async function hbTestSiparisiOlustur(env, { govde, onay } = {}) {
     return {
       durum: 0, kuruCalistirma: true,
       not: "ONAY VERILMEDI — hicbir istek yapilmadi. Gondermek icin onay:true gerekir.",
-      gonderilecek: { yontem: "POST", url, kalemSayisi: denetim.kalemSayisi, boyut: denetim.boyut },
+      gonderilecek: { yontem: "POST", url: hbMaskele(url, merchantId),
+                      kalemSayisi: denetim.kalemSayisi, boyut: denetim.boyut },
       ortam: "SIT STUB — canli ortam DEGILDIR",
     };
   }
