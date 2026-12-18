@@ -818,13 +818,9 @@ async function isSiparisler(env, d) {
     not: "İptaller ayrı sorgu ile izlenir; varsayılan sipariş listesinde GÖRÜNMEZLER."
   };
 
-  /* TEŞHİS: orderDate kayması hâlâ sürüyor mu? Kayma değişirse haberimiz olsun. */
-  const kaymalar = c.map(siparisKaymasi).filter((n) => n !== null);
-  if (kaymalar.length) {
-    const ort = Math.round(kaymalar.reduce((a, b) => a + b, 0) / kaymalar.length);
-    d.orderDateKaymasiMs = ort;
-    d.orderDateKaymasiSaat = Number((ort / 3600000).toFixed(2));
-  }
+  /* Tarih yorumu denetimi yukarıda (tarihYorumuDenetle) yapılır ve d.tarihDenetimi
+     alanına yazılır. Buradaki eski "orderDate kayması" teşhisi, yanlış teoriye
+     dayandığı için 18.12.2026'da kaldırıldı. */
 }
 
 /* İPTALLER — 18.12.2026'da keşfedildi: iptal edilen siparişler durum
@@ -974,7 +970,10 @@ async function isBuybox(env, d) {
   }
 }
 
-const ISLER = {
+/* Dışa açık: duman testi her işi sahte fetch ile gerçekten çalıştırabilsin diye.
+   18.12.2026'da "siparisKaymasi is not defined" hatası 31 dakika boyunca fark
+   edilmedi çünkü hiçbir test iş fonksiyonlarını uçtan uca çalıştırmıyordu. */
+export const ISLER = {
   siparisler: isSiparisler, sorular: isSorular, iadeler: isIadeler,
   kargoFatura: isKargoFatura, stok: isStok, buybox: isBuybox,
   iptaller: isIptaller,
@@ -1458,8 +1457,19 @@ async function tabloStok(env, { dilim = null, dilimBoyu = 150, satirsiz = false 
     urunSayisi,
     varyantSayisi: satirlar.length,
     satista: satista.length,
+    /* KRİTİK STOK — İKİ AYRI SAYI, TANIMLARIYLA.
+       18.12.2026 kalite denetimi haklı olarak çelişki yakaladı: özet "13"
+       derken aynı belgenin notu "17" diyordu. İKİSİ DE DOĞRUYDU, farklı
+       şeyi ölçüyorlardı. Artık ikisi de adıyla ve tanımıyla veriliyor. */
     kritik: satirlar.filter(KRITIK_STOK).length,
+    kritikTanim: "SATIŞTAKİ ve stoğu 1-2 olan varyant sayısı",
+    kritikTumVaryant: satirlar.filter((x) => x.stok > 0 && x.stok <= 2).length,
+    kritikTumVaryantTanim: "stoğu 1-2 olan TÜM varyantlar (satışa kapalılar DAHİL)",
+    kritikFarkNotu: "İki sayı farklıysa aradaki fark SATIŞA KAPALI ve stoğu 1-2 olan varyantlardır.",
     stoksuz: satista.filter((x) => x.stok === 0).length,
+    stoksuzTanim: "SATIŞTAKİ ve stoğu 0 olan varyant sayısı",
+    stoksuzTumVaryant: satirlar.filter((x) => x.stok === 0).length,
+    stoksuzTumVaryantTanim: "stoğu 0 olan TÜM varyantlar (satışa kapalılar DAHİL)",
     kritikGuvenilir: tamam,
     eksik,
     /* DİLİMLEME: 602 varyantın tamamı tek yanıta sığmıyordu (180.000 karakter

@@ -121,7 +121,11 @@ export function bildirimGonderilsinMi(onem, imza, gecmis = [], simdi = Date.now(
     return { gonder: false, sebep: "gece-sessiz" };
   }
   const sus = { [ONEM.ACIL]: 1, [ONEM.ONEMLI]: 3, [ONEM.BILGI]: 12 }[onem] || 3;
-  const ayni = gecmis.find((b) => b.imza === imza);
+  /* KV'den dizi olmayan (null, bozuk veya eski biçimli) bir değer gelirse
+     .find çöker ve bildirim yapan HER iş durur. 18.12.2026'da yaşanan
+     31 dakikalık kesintiyle aynı sınıf hata; burada sessizce tolere edilir. */
+  const liste = Array.isArray(gecmis) ? gecmis : [];
+  const ayni = liste.find((b) => b && b.imza === imza);
   if (ayni && simdi - new Date(ayni.zaman).getTime() < sus * 3600_000) {
     return { gonder: false, sebep: "tekrar-engellendi" };
   }
