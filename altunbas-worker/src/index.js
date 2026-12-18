@@ -695,18 +695,52 @@ function gunTR(ms) {
 }
 const kisalt = (t, n) => (t ? String(t).slice(0, n) : null);
 
+/* CANLI OLARAK ÖLÇÜLDÜ (18.12.2026): Trendyol sipariş servisi geniş tarih
+ * aralıklarını SESSİZCE KIRPIYOR. 90 günlük istek yalnızca aralığın en eski
+ * ~2 haftasını döndürdü, hiçbir uyarı vermedi; 14 günlük istek doğru çalıştı.
+ * Bu yüzden geniş aralık 14 günlük dilimlere bölünüp birleştirilir. Bölmeden
+ * yapılan bir satış hızı hesabı tamamen yanlış olur. */
+const PENCERE_MS = 14 * 24 * 3600 * 1000;
+
+function tarihDilimleri(baslangic, bitis) {
+  if (!baslangic || !bitis || bitis <= baslangic) return [[baslangic, bitis]];
+  const parcalar = [];
+  let b = Number(baslangic);
+  const son = Number(bitis);
+  while (b < son) {
+    const u = Math.min(b + PENCERE_MS - 1, son);
+    parcalar.push([b, u]);
+    b = u + 1;
+  }
+  return parcalar;
+}
+
 async function tabloSiparisler(env, { baslangic, bitis } = {}) {
   const satirlar = [];
-  let sayfa = 0, toplam = 0, sayfaSayisi = 1, eksik = null;
-  while (sayfa < sayfaSayisi && sayfa < 10) {
-    const p = new URLSearchParams({ size: "200", page: String(sayfa) });
-    if (baslangic) p.set("startDate", String(baslangic));
-    if (bitis) p.set("endDate", String(bitis));
-    const r = await tyGet(env, `${TY_BASE}/order/sellers/${S(env)}/orders?${p}`);
-    if (r.durum !== 200) { eksik = `sipariş sayfa ${sayfa} HTTP ${r.durum}${r.hata ? " / " + r.hata : ""}`; break; }
-    toplam = r.veri?.totalElements || 0;
-    sayfaSayisi = r.veri?.totalPages || 1;
-    for (const o of (r.veri?.content || [])) {
+  const gorulen = new Set();
+  let toplam = 0, eksik = null;
+  const dilimler = (baslangic && bitis) ? tarihDilimleri(baslangic, bitis) : [[baslangic, bitis]];
+  /* Alt istek sınırını aşmamak için en fazla 8 dilim (112 gün). */
+  const kullanilan = dilimler.slice(0, 8);
+  const atlanan = dilimler.length - kullanilan.length;
+
+  for (const [db, dbit] of kullanilan) {
+    let sayfa = 0, sayfaSayisi = 1;
+    while (sayfa < sayfaSayisi && sayfa < 5) {
+      const p = new URLSearchParams({ size: "200", page: String(sayfa) });
+      if (db) p.set("startDate", String(db));
+      if (dbit) p.set("endDate", String(dbit));
+      const r = await tyGet(env, `${TY_BASE}/order/sellers/${S(env)}/orders?${p}`);
+      if (r.durum !== 200) {
+        eksik = `sipariş dilimi ${new Date(db).toISOString().slice(0,10)} sayfa ${sayfa} HTTP ${r.durum}${r.hata ? " / " + r.hata : ""}`;
+        break;
+      }
+      toplam += r.veri?.totalElements || 0;
+      sayfaSayisi = r.veri?.totalPages || 1;
+      for (const o of (r.veri?.content || [])) {
+        /* Dilim sınırlarında aynı sipariş iki kez dönebilir. */
+        if (gorulen.has(o.orderNumber)) continue;
+        gorulen.add(o.orderNumber);
       const l = (o.lines || [])[0] || {};
       const tutar = Number(o.totalPrice) || 0;
       const kom = Number(l.commission) || 0;
@@ -727,16 +761,24 @@ async function tabloSiparisler(env, { baslangic, bitis } = {}) {
         komisyon: kom, komisyonTutar: komTut,
         brutKatki: Math.round((tutar - komTut) * 100) / 100,
       });
+      }
+      sayfa++;
     }
-    sayfa++;
+    if (eksik) break;
   }
+  const gunSayisi = (baslangic && bitis) ? Math.round((bitis - baslangic) / 86400000) : null;
+  if (!eksik && atlanan > 0) eksik = `aralık çok geniş: ${kullanilan.length} dilim okundu, ${atlanan} dilim atlandı`;
   return {
     guncellenme: new Date().toISOString(),
     kapsam: eksik
-      ? `EKSİK TARAMA — ${satirlar.length}/${toplam} sipariş okundu. Sebep: ${eksik}. Bu sayılar TOPLAM DEĞİLDİR.`
-      : `${satirlar.length}/${toplam} sipariş — tamamı. UYARI: Trendyol süzgeci lastModifiedDate'e göre çalışır, ` +
-        `bu listede eski tarihli ama bugün durumu değişen siparişler de bulunur. Gün ayrımı için siparisTarihi alanına bak.`,
-    tamam: !eksik && satirlar.length >= toplam,
+      ? `EKSİK TARAMA — ${satirlar.length} sipariş okundu. Sebep: ${eksik}. Bu sayılar TOPLAM DEĞİLDİR.`
+      : `${satirlar.length} benzersiz sipariş` + (gunSayisi ? `, ${gunSayisi} gün` : "") +
+        `, ${kullanilan.length} adet 14 günlük dilimde okundu. ` +
+        `UYARI: Trendyol süzgeci lastModifiedDate'e göre çalışır; listede eski tarihli ama bu aralıkta ` +
+        `durumu değişen siparişler de bulunur. Gün ayrımı için siparisTarihi alanına bak.`,
+    tamam: !eksik,
+    dilimSayisi: kullanilan.length,
+    dilimGun: 14,
     toplam, eksik,
     /* Pencerede OLUŞAN ile GÜNCELLENEN ayrımı: panel ikisini karıştırmasın. */
     ...(baslangic ? (() => {
