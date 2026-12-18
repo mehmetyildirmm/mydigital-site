@@ -604,26 +604,85 @@ async function bildirimEkle(env, onem, imza, metin) {
  * Çözüm: orderDate TEK BAŞINA kullanılmaz. Paketin kendi oluşma kayıtları
  * (originShipmentDate ve packageHistories[0].createdDate) varsa onlar esastır. */
 
-/** Siparişin GERÇEK oluşma anı (epoch ms).
- *  orderDate +3 saat kaydırılmış olabildiği için paketin kendi kayıtları
- *  esas alınır; hiçbiri yoksa orderDate'e düşülür ve bu durum işaretlenir. */
-export function siparisAni(o) {
-  const adaylar = [];
-  const ekle = (v) => { const n = Number(v); if (Number.isFinite(n) && n > 0) adaylar.push(n); };
-  ekle(o?.originShipmentDate);
-  const gecmis = Array.isArray(o?.packageHistories) ? o.packageHistories : [];
-  for (const h of gecmis) ekle(h?.createdDate);
-  if (!adaylar.length) return Number(o?.orderDate) || 0;
-  const enErken = Math.min(...adaylar);
-  const ham = Number(o?.orderDate);
-  return Number.isFinite(ham) && ham > 0 ? Math.min(enErken, ham) : enErken;
+/* ---- TARİH YORUMU — resmî Trendyol dokümanına göre ----
+ * Doküman (developers.trendyol.com, getShipmentPackages v2):
+ *   "orderDate is in timestamp (milliseconds) format GMT +3,
+ *    while createdDate is in GMT format."
+ * Yani orderDate İSTANBUL DUVAR SAATİNİN epoch gibi yazılmış hâlidir;
+ * createdDate, lastModifiedDate ve claimDate ise GERÇEK GMT'dir.
+ *
+ * 18.12.2026'da bu hesapta DOĞRULANDI: 6 iptal kaydında
+ * orderDate'in ham UTC okunuşu ile createdDate+3 arasındaki fark
+ * 1 dakikanın altında (0,0 - 1,1 dk). Sipariş verilme anı ile paket
+ * oluşma anı zaten birkaç saniye/dakika aralıklıdır.
+ *   11887178365 -0,2 · 11888240972 -0,5 · 11883356621 -1,1
+ *   11874640157 -0,5 · 11876193721 -0,0 · 11873926935 -0,0
+ *
+ * ÖNEMLİ: Sipariş verilme tarihi ile PAKET oluşma tarihi AYNI ŞEY DEĞİLDİR.
+ * Gün ayrımı SİPARİŞ tarihine göre yapılır (orderDate), paket tarihine göre
+ * değil. Paket, kısmi iptalde yeniden oluşturulabilir (doküman: bir kalem
+ * iptal edilirse orderNumber korunur, YENİ id ve kargo barkodu üretilir).
+ *
+ * UYARI — çelişkili kaynak: bazı üçüncü taraf incelemeleri orderDate'in de
+ * gerçek UTC olduğunu iddia ediyor. Bu hesapta ölçüm dokümanı destekliyor,
+ * ama yorum DEĞİŞİRSE sessizce yanlış sayarız. Bu yüzden her turda kayma
+ * ölçülüp kaydediliyor (bkz. tarihYorumuDenetle). */
+
+/** orderDate'in İstanbul duvar saati okunuşu (ham değer, kaydırma YOK). */
+export function siparisDuvarSaati(o) {
+  const n = Number(o?.orderDate);
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-/** orderDate ile gerçek an arasındaki kayma (ms). Teşhis için. */
-export function siparisKaymasi(o) {
-  const ham = Number(o?.orderDate);
-  const ger = siparisAni(o);
-  return (Number.isFinite(ham) && ham > 0 && ger > 0) ? ham - ger : null;
+/** Siparişin GERÇEK UTC anı: duvar saati − 3 saat. */
+export function siparisUTC(o) {
+  const n = siparisDuvarSaati(o);
+  return n ? n - 3 * 3600_000 : 0;
+}
+
+/** Siparişin İSTANBUL takvim günü ("YYYY-AA-GG").
+ *  Duvar saati epoch'u UTC gibi okunur; ek kaydırma YAPILMAZ. */
+export function siparisIstanbulGunu(o) {
+  const n = siparisDuvarSaati(o);
+  return n ? new Date(n).toISOString().slice(0, 10) : null;
+}
+
+/** Bugünün İstanbul gününün DUVAR SAATİ gün başı (orderDate ile aynı çerçeve). */
+export function duvarGunBasi(simdi = new Date()) {
+  const ist = new Date(simdi.getTime() + 3 * 3600_000);
+  return Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate());
+}
+
+/** Paketin GMT oluşma anı. Sipariş tarihi DEĞİLDİR; yalnızca denetim için. */
+export function paketOlusmaGMT(o) {
+  const ekle = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
+  const gecmis = Array.isArray(o?.packageHistories) ? o.packageHistories : [];
+  const adaylar = [ekle(o?.originShipmentDate), ...gecmis.map((h) => ekle(h?.createdDate))]
+    .filter((n) => n > 0);
+  return adaylar.length ? Math.min(...adaylar) : 0;
+}
+
+/** Tarih yorumunu her turda sına: orderDate duvar saati ile paket GMT+3
+ *  arasındaki fark dakika cinsinden. Doküman doğruysa |fark| küçük olmalı.
+ *  Büyürse yorum değişmiş demektir ve BİZE HABER VERİLMELİ. */
+export function tarihYorumuDenetle(liste) {
+  const farklar = [];
+  for (const o of liste || []) {
+    const duvar = siparisDuvarSaati(o);
+    const paket = paketOlusmaGMT(o);
+    if (duvar && paket) farklar.push((duvar - (paket + 3 * 3600_000)) / 60000);
+  }
+  if (!farklar.length) return null;
+  const ort = farklar.reduce((a, b) => a + b, 0) / farklar.length;
+  const enBuyuk = Math.max(...farklar.map(Math.abs));
+  return {
+    orneklem: farklar.length,
+    ortalamaDakika: Number(ort.toFixed(2)),
+    enBuyukSapmaDakika: Number(enBuyuk.toFixed(2)),
+    yorum: enBuyuk <= 30 ? "DOGRULANDI: orderDate GMT+3 duvar saati"
+         : Math.abs(ort + 180) <= 30 ? "UYARI: orderDate GERCEK UTC gibi davraniyor — yorum degismis olabilir"
+         : "UYARI: beklenmeyen sapma — tarih yorumu elle incelenmeli",
+  };
 }
 const SORUNLU_DURUM = new Set(["UnDelivered", "Cancelled", "Returned", "UnPacked"]);
 
@@ -640,17 +699,68 @@ async function isSiparisler(env, d) {
   if (r.durum !== 200) throw new Error(`siparis HTTP ${r.durum}`);
   const c = r.veri?.content || [];
 
-  /* Pencerede dönen kayıtları ikiye ayır: bugün OLUŞAN ve bugün GÜNCELLENEN. */
-  const olusan = c.filter((o) => siparisAni(o) >= gunBasi);
-  const guncellenen = c.filter((o) => siparisAni(o) < gunBasi);
+  /* GÜN AYRIMI — SİPARİŞ tarihine göre, PAKET tarihine göre DEĞİL.
+     orderDate İstanbul duvar saatidir; bugünün duvar saati gün başıyla
+     karşılaştırılır. Ek kaydırma YAPILMAZ (bkz. tarih yorumu notu). */
+  const duvarBasi = duvarGunBasi();
+  const olusan = c.filter((o) => siparisDuvarSaati(o) >= duvarBasi);
+  const guncellenen = c.filter((o) => {
+    const t = siparisDuvarSaati(o);
+    return t > 0 && t < duvarBasi;
+  });
+  const tarihsiz = c.filter((o) => !siparisDuvarSaati(o));
+  if (tarihsiz.length) d.tarihsizKayit = tarihsiz.length;
 
-  let ciro = 0;
-  for (const o of olusan) ciro += Number(o.grossAmount) || 0;
-  d.bugunSiparis = olusan.length;
-  d.bugunBrutCiro = Math.round(ciro * 100) / 100;
+  /* SİPARİŞ ve PAKET AYRI SAYILIR.
+     Doküman: orderNumber ana sipariş numarasıdır; aynı seviyedeki id ise o
+     sipariş için oluşturulan PAKET'tir. Bir kalem iptal edilirse orderNumber
+     korunur, YENİ id ve kargo barkodu üretilir. Yani satır sayısı = PAKET
+     sayısıdır; sipariş sayısı için orderNumber'a göre tekilleştirilir. */
+  const paketSay = (liste) => liste.length;
+  const siparisSay = (liste) => new Set(liste.map((o) => String(o.orderNumber))).size;
+  const topla = (liste, alan) =>
+    Math.round(liste.reduce((a, o) => a + (Number(o[alan]) || 0), 0) * 100) / 100;
+
+  /* CİRO KALEMLERİ AYRI — tek sayıda toplanmaz. */
+  const iptalOlan = olusan.filter((o) => o.status === "Cancelled");
+  const iadeOlan = olusan.filter((o) => o.status === "Returned");
+  const gecerli = olusan.filter((o) => o.status !== "Cancelled" && o.status !== "Returned");
+
+  d.bugun = {
+    gun: istanbulGunu(),
+    siparisAdedi: siparisSay(olusan),
+    paketAdedi: paketSay(olusan),
+    brutCiro: topla(olusan, "grossAmount"),
+    iptalTutari: topla(iptalOlan, "grossAmount"),
+    iadeTutari: topla(iadeOlan, "grossAmount"),
+    netSatis: topla(gecerli, "grossAmount"),
+    iptalPaketi: paketSay(iptalOlan),
+    iadePaketi: paketSay(iadeOlan),
+    not: "brutCiro = iptal ve iade DAHİL tüm paketler. netSatis = iptal ve iade HARİÇ. " +
+         "Hiçbiri net kâr değildir: alış maliyeti, kargo ve reklam gideri dahil edilmemiştir. " +
+         "Pencerede görünmeyen iptaller ayrı sorguyla izlenir (bugunIptal).",
+  };
+
+  d.bugunSiparis = d.bugun.siparisAdedi;
+  d.bugunPaket = d.bugun.paketAdedi;
+  d.bugunBrutCiro = d.bugun.brutCiro;
+  d.bugunNetSatis = d.bugun.netSatis;
   d.bugunCiro = d.bugunBrutCiro;           /* geriye dönük uyum */
-  d.bugunGuncellenen = guncellenen.length;
+  d.bugunGuncellenen = paketSay(guncellenen);
+  d.bugunGuncellenenSiparis = siparisSay(guncellenen);
   d.penceredeDonen = c.length;
+
+  /* Tarih yorumu her turda sınanır; değişirse haberimiz olur. */
+  const yorum = tarihYorumuDenetle(c);
+  if (yorum) {
+    d.tarihYorumu = yorum;
+    if (yorum.yorum.startsWith("UYARI")) {
+      await bildirimEkle(env, ONEM.ONEMLI, `tarih-yorumu-${istanbulGunu()}`,
+        `Sipariş tarihi yorumu DEĞİŞMİŞ olabilir: ${yorum.yorum} ` +
+        `(ortalama sapma ${yorum.ortalamaDakika} dk, ${yorum.orneklem} kayıt). ` +
+        `Gün ayrımı ve günlük ciro etkilenebilir.`);
+    }
+  }
 
   /* İZLENEBİLİRLİK: hangi sipariş numaralarının "bugün oluşan" sayıldığını kaydet.
      18.12.2026'da şu oldu: 07:15'te "bugün 1 sipariş / 4562.98 TL" bildirildi,
@@ -688,7 +798,7 @@ async function isSiparisler(env, d) {
   for (const o of sorunlu) {
     await bildirimEkle(env, ONEM.ONEMLI, `durum-${o.orderNumber}-${o.status}`,
       `Sipariş durumu değişti: ${o.orderNumber} → ${DURUM_TR[o.status] || o.status}. ` +
-      `Sipariş tarihi ${gunTR(siparisAni(o))}, tutar ${Number(o.totalPrice) || 0} TL. Bugünkü yeni sipariş DEĞİL.`);
+      `Sipariş tarihi ${gunTRDuvar(siparisDuvarSaati(o))}, tutar ${Number(o.totalPrice) || 0} TL. Bugünkü yeni sipariş DEĞİL.`);
   }
   d.bugunSorunluDurum = sorunlu.length;
 
@@ -729,8 +839,9 @@ async function isIptaller(env, d) {
   const c = r.veri?.content || [];
   const gunBasi = istanbulGunBasi();
   const bugunIptal = c.filter((o) => {
-    const t = Number(o.lastModifiedDate) || siparisAni(o);
-    return t >= gunBasi;
+    /* lastModifiedDate GERCEK GMT'dir: UTC cerceveli gun basiyla karsilastirilir. */
+    const t = Number(o.lastModifiedDate) || siparisUTC(o);
+    return t >= istanbulGunBasi();
   });
   const tutar = Math.round(bugunIptal.reduce((a, o) => a + (Number(o.totalPrice) || 0), 0) * 100) / 100;
   d.iptalDurum = "ok";
@@ -1118,6 +1229,21 @@ function saatTR(ms) {
 }
 /* Tam tarih (gg.aa.yyyy ss:dd) İstanbul saatiyle. Tabloda yalnızca saat
    tutulduğu için bir siparişin HANGİ GÜN verildiği görünmüyordu. */
+/* orderDate ZATEN İstanbul duvar saatidir: ek +3 EKLENMEZ.
+   18.12.2026'ya kadar gunTR kullanılıyordu ve sipariş saatleri 3 saat İLERİ
+   gösteriliyordu (ör. 14:23 verilen sipariş 17:23 görünüyordu). */
+export function gunTRDuvar(ms) {
+  if (!ms) return null;
+  const d = new Date(Number(ms));
+  const p = (n) => String(n).padStart(2, "0");
+  return `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()} ` +
+         `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+}
+export function saatTRDuvar(ms) {
+  if (!ms) return null;
+  const d = new Date(Number(ms));
+  return String(d.getUTCHours()).padStart(2, "0") + ":" + String(d.getUTCMinutes()).padStart(2, "0");
+}
 function gunTR(ms) {
   if (!ms) return null;
   const d = new Date(Number(ms) + 3 * 3600 * 1000);   // +03:00
@@ -1178,10 +1304,12 @@ async function tabloSiparisler(env, { baslangic, bitis } = {}) {
       const kom = Number(l.commission) || 0;
       const komTut = Math.round(tutar * kom) / 100;
       satirlar.push({
-        no: o.orderNumber, saat: saatTR(o.orderDate),
+        no: o.orderNumber, saat: saatTRDuvar(o.orderDate),
         /* TAM TARİH: pencere lastModifiedDate'e göre süzüldüğü için bir
            siparişin hangi gün VERİLDİĞİ ayrıca görünmeli. */
-        siparisTarihi: gunTR(o.orderDate),
+        siparisTarihi: gunTRDuvar(o.orderDate),
+        siparisGunu: siparisIstanbulGunu(o),
+        paketNo: o.id ?? o.shipmentPackageId ?? null,
         sonDegisim: gunTR(o.lastModifiedDate),
         siparisDamga: Number(o.orderDate) || null,
         urun: kisalt(l.productName, 70),
