@@ -19,7 +19,7 @@ import { ARALIKLAR, sirasiGelenler, ONEM, bildirimGonderilsinMi, buyboxDegerlend
 /* Hepsiburada SIT (test) — TAMAMEN AYRI modül, salt okunur, ayrı beyaz liste.
    Trendyol akışına hiçbir noktada karışmaz. */
 import { medyaListe, medyaBilgi, medyaOku, medyaOzet, medyaButunluk, medyaAnahtarDenetle,
-         MedyaRed, MEDYA_IZINLI_ONEKLER } from "./medya.js";
+         MedyaRed, MEDYA_IZINLI_ONEKLER, medyaIndir } from "./medya.js";
 import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
          hbKategoriler, hbYapilandirildi, hbEksikSecretlar, hbTestSiparisiOlustur } from "./hepsiburada.js";
 import { uygulamaIstegi } from "./uygulama.js";
@@ -1633,6 +1633,8 @@ const ARACLAR = [
     inputSchema: { type: "object", properties: {} } },
   { name: "medya_liste", description: "Medya kutuphanesindeki nesneleri sayfa sayfa listeler. onek ile daralt (urun-fotograflari/, kurumsal/logolar/, raporlar/ ...). devam true ise imlec ile sonraki sayfaya gec. SALT OKUNUR.",
     inputSchema: { type: "object", properties: { onek: { type: "string" }, adet: { type: "number" }, imlec: { type: "string" } } } },
+  { name: "medya_indir", description: "Kurumsal marka varligini (logo, tasarim referansi) indirir; govde base64 doner. SALT OKUNUR. YALNIZCA kurumsal/logolar/ ve kurumsal/tasarim-referanslari/ oneklerine aciktir; urun fotograflari bu uctan INDIRILEMEZ. Yol, boyut, gercek dosya turu ve SHA-256 denetimi uygulanir.",
+    inputSchema: { type: "object", properties: { anahtar: { type: "string", description: "Nesne anahtari, ornegin kurumsal/logolar/altunbas.png" } }, required: ["anahtar"] } },
   { name: "medya_bilgi", description: "Tek bir medya nesnesinin ust bilgisi: boyut, yuklenme zamani, etag, tip. Govde indirmez. SALT OKUNUR.",
     inputSchema: { type: "object", properties: { anahtar: { type: "string" } }, required: ["anahtar"] } },
 
@@ -1662,6 +1664,7 @@ async function aracCalistir(env, ad, args = {}) {
     case "uretim_denetim": return uretimOtoDenetim(env);
     case "medya_ozet": return medyaOzet(env);
     case "medya_liste": return medyaListe(env, args);
+    case "medya_indir": return medyaIndir(env, args.anahtar);
     case "medya_bilgi": return medyaBilgi(env, args.anahtar);
     default: return { hata: `bilinmeyen araç: ${ad}` };
   }

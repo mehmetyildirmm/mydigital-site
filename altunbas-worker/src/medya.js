@@ -198,3 +198,112 @@ export async function medyaButunluk(env) {
       : "Tum nesneler basit yukleme; etag = icerik MD5.",
   };
 }
+
+/* ==========================================================================
+   medya_indir — SALT OKUNUR MARKA VARLIĞI İNDİRME
+   Mehmet Bey 19.12.2026 onayı (A seçeneği):
+     "yalnızca kurumsal/logolar/ ve kurumsal/tasarim-referanslari/ dizinleriyle
+      sınırlı, salt okunur. Mevcut ürün fotoğraflarına ilişkin erişim
+      yetkilerini genişletme. Genel yazma veya silme yetkisi verme."
+
+   Bu fonksiyon YALNIZCA okur. Bu blokta yazma veya silme çağrısı YOKTUR;
+   medya_testi.mjs kaynağı tarayarak bunu doğrular.
+   ========================================================================== */
+
+/** İndirmeye izinli TEK iki önek. urun-fotograflari/ BİLEREK dışarıdadır. */
+export const INDIRME_IZINLI_ONEKLER = [
+  "kurumsal/logolar/",
+  "kurumsal/tasarim-referanslari/",
+];
+
+/** Marka varlığı tavanı: logo ve referans görseller küçüktür. */
+export const INDIRME_AZAMI_BAYT = 8 * 1024 * 1024;
+
+/** Gerçek dosya türü imzaları — uzantıya değil İÇERİĞE bakılır. */
+const INDIRME_IMZALARI = {
+  png:  [[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]],
+  jpg:  [[0xff, 0xd8, 0xff]],
+  jpeg: [[0xff, 0xd8, 0xff]],
+  webp: [[0x52, 0x49, 0x46, 0x46]],
+  gif:  [[0x47, 0x49, 0x46, 0x38]],
+  svg:  null,
+};
+
+const INDIRME_TIPLERI = {
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
+  webp: "image/webp", gif: "image/gif", svg: "image/svg+xml",
+};
+
+/**
+ * Marka varlığını indirir. Dönen gövde base64'tür.
+ * Her adımda reddedebilir; reddedilen istekte HİÇBİR veri dönmez.
+ */
+export async function medyaIndir(env, anahtar) {
+  if (!env.MEDYA) throw new MedyaRed("medya kovası bağlı değil");
+
+  // 1) Mevcut yol denetiminden geç (uzunluk, .., //, gizli dosya, uzantı...)
+  medyaAnahtarDenetle(anahtar);
+
+  // 2) İNDİRME için DAHA DAR önek listesi. Ürün fotoğrafları buraya girmez.
+  if (!INDIRME_IZINLI_ONEKLER.some((o) => anahtar.startsWith(o))) {
+    throw new MedyaRed(
+      "indirme yalnızca kurumsal/logolar/ ve kurumsal/tasarim-referanslari/ için açıktır",
+    );
+  }
+
+  const uz = String(anahtar.split(".").pop() || "").toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(INDIRME_TIPLERI, uz)) {
+    throw new MedyaRed(`indirilebilir tür değil: ${uz}`);
+  }
+
+  // 3) Önce ÜST BİLGİ: büyük dosya belleğe hiç alınmaz
+  const ust = await env.MEDYA.head(anahtar);
+  if (!ust) throw new MedyaRed("nesne bulunamadı");
+  if (typeof ust.size === "number" && ust.size > INDIRME_AZAMI_BAYT) {
+    throw new MedyaRed(`dosya ${INDIRME_AZAMI_BAYT} baytı aşıyor (${ust.size})`);
+  }
+
+  // 4) Gövdeyi oku (SALT OKUMA)
+  const nesne = await env.MEDYA.get(anahtar);
+  if (!nesne) throw new MedyaRed("nesne okunamadı");
+  const baytlar = new Uint8Array(await nesne.arrayBuffer());
+  if (baytlar.length === 0) throw new MedyaRed("boş dosya");
+  if (baytlar.length > INDIRME_AZAMI_BAYT) {
+    throw new MedyaRed(`dosya ${INDIRME_AZAMI_BAYT} baytı aşıyor`);
+  }
+
+  // 5) GERÇEK dosya türü denetimi: uzantı yalan söyleyebilir
+  const imzalar = INDIRME_IMZALARI[uz];
+  if (imzalar) {
+    const uyar = imzalar.some((im) => im.every((b, i) => baytlar[i] === b));
+    if (!uyar) throw new MedyaRed(`içerik .${uz} ile uyuşmuyor`);
+  } else {
+    // svg: metin olmalı, NUL içermemeli, <svg geçmeli
+    const bas = new TextDecoder("utf-8", { fatal: false })
+      .decode(baytlar.subarray(0, Math.min(2048, baytlar.length)));
+    if (baytlar.subarray(0, 2048).includes(0)) throw new MedyaRed("svg ikili içerik taşıyor");
+    if (!/<svg[\s>]/i.test(bas)) throw new MedyaRed("svg imzası bulunamadı");
+  }
+
+  // 6) SHA-256: indirilen baytın arşivdekiyle aynı olduğu kanıtlanabilsin
+  const ham = await crypto.subtle.digest("SHA-256", baytlar);
+  const ozet = [...new Uint8Array(ham)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+  let b64 = "";
+  const parca = 0x8000;
+  for (let i = 0; i < baytlar.length; i += parca) {
+    b64 += String.fromCharCode(...baytlar.subarray(i, i + parca));
+  }
+
+  return {
+    anahtar,
+    bayt: baytlar.length,
+    tip: INDIRME_TIPLERI[uz],
+    sha256: ozet,
+    etag: nesne.httpEtag || null,
+    yuklenme: nesne.uploaded ? new Date(nesne.uploaded).toISOString() : null,
+    govdeBase64: btoa(b64),
+    not: "SALT OKUNUR. Dosya değiştirilmedi. Yalnızca marka varlığı önekleri açıktır; "
+       + "ürün fotoğrafları bu uçtan indirilemez.",
+  };
+}
