@@ -24,7 +24,7 @@ import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
          hbKategoriler, hbYapilandirildi, hbEksikSecretlar, hbTestSiparisiOlustur, hbCanliBaglantiTesti, hbCanliYapilandirildi, hbCanliEksikSecretlar,
   hbCanliIadeler, hbCanliSiparisler, hbCanliListeler,
   hbCanliBuybox, hbCanliSorular,
-  hbCanliPaketler, hbCanliPaketDetay,
+  hbCanliPaketler, hbCanliPaketDetay, hbCanliSiparisDetay,
 } from "./hepsiburada.js";
 import { uygulamaIstegi, accessTakimAlani } from "./uygulama.js";
 import { mobilOzetYaz } from "./kopru.js";
@@ -514,7 +514,7 @@ async function saglik(env) {
        gorelim diye. Dagitim gecikmesi ile kod hatasini birbirine karistirmamak
        icin gerekli. Sir degildir; yalnizca yapilandirma ozetidir. */
     derleme: {
-      isaret: "2026-12-19-hb-tarih-duzeltmesi",
+      isaret: "2026-12-19-siparis-detay",
       accessYapilandirildi: !!(env.ACCESS_AUD && env.ACCESS_TEAM),
       accessTakimAlani: accessTakimAlani(env) || null,
       sahipEpostasiTanimli: !!env.SAHIP_EPOSTA,
@@ -1643,6 +1643,8 @@ const ARACLAR = [
     inputSchema: { type: "object", properties: { yuk: { type: "object", description: "uretilme (ISO), personel[], gorevler[], gorevSayaci, sayaclar" } }, required: ["yuk"] } },
   { name: "hb_canli_paketler", description: "Hepsiburada CANLI paket ve kargo durumlari (SALT OKUNUR). durum: paketlenmis (varsayilan, paketlenecek siparisler) | kargoda | teslim | teslimEdilemedi | faturasiz. Kayit sinirlari resmi: paketlenmis 10, digerleri 50. Tarih araligi EN FAZLA 24 SAAT; daha genisi dilimlere bolunmelidir. Musteri kisisel verileri yanittan CIKARILIR. Paketlenecek siparis sayisinin 0 olmasi toplam satisin 0 oldugu anlamina GELMEZ.",
     inputSchema: { type: "object", properties: { durum: { type: "string" }, limit: { type: "number" }, offset: { type: "number" }, baslangic: { type: "string", description: "YYYY-AA-GG SS:dd" }, bitis: { type: "string" } } } },
+  { name: "hb_canli_siparis_detay", description: "Hepsiburada CANLI tek siparisin detayi, siparis numarasiyla (SALT OKUNUR). Kalem ve fiyat bilgisi icin kullanilir; /orders listesi bu magazada totalCount 0 donduru icin siparis numarasi paket servislerinden alinir. Musteri kisisel verileri CIKARILIR. Siparis DEGISTIRILMEZ.",
+    inputSchema: { type: "object", properties: { siparisNo: { type: "string" } }, required: ["siparisNo"] } },
   { name: "hb_canli_paket_detay", description: "Hepsiburada CANLI tek paketin kargo bilgisi (SALT OKUNUR). paketNo zorunlu. Musteri kisisel verileri CIKARILIR. Kargo islemi YAPILMAZ.",
     inputSchema: { type: "object", properties: { paketNo: { type: "string" } }, required: ["paketNo"] } },
   { name: "hb_canli_buybox", description: "Hepsiburada CANLI buybox siralamasi (SALT OKUNUR). EN FAZLA 10 SKU sorgulanabilir (resmi sinir); fazlasi reddedilir, listeyi 10'luk gruplara bolun. Yalnizca satista (IsSalable) SKU'lar icin anlamlidir. Her satici icin sira, fiyat, kargoya verilis suresi ve magaza puani doner. Fiyat DEGISTIRILMEZ.",
@@ -1714,6 +1716,7 @@ async function aracCalistir(env, ad, args = {}) {
     case "mobil_kuyruk_isle": return kuyrukIsle(env, args || {});
     case "mobil_ozet_yaz": return mobilOzetYaz(env, args || {});
     case "hb_canli_paketler": return hbCanliPaketler(env, args || {});
+    case "hb_canli_siparis_detay": return hbCanliSiparisDetay(env, args || {});
     case "hb_canli_paket_detay": return hbCanliPaketDetay(env, args || {});
     case "hb_canli_buybox": return hbCanliBuybox(env, args || {});
     case "hb_canli_sorular": return hbCanliSorular(env, args || {});

@@ -882,6 +882,43 @@ export async function hbCanliSiparisler(env, args = {}) {
   };
 }
 
+/**
+ * Canli TEK siparisin detayi — siparis numarasiyla (salt okunur).
+ *
+ * 19.12.2026'da eklendi. Nedeni: Hepsiburada gunluk cirosu HESAPLANAMIYORDU.
+ * Olculen gercekler:
+ *   - /orders suzgecsiz bile totalCount 0 donuyor. Bu uc, PAKETLENMEYI BEKLEYEN
+ *     siparis kuyrugudur; satis defteri DEGILDIR. Sifir olmasi satisin sifir
+ *     oldugu anlamina GELMEZ.
+ *   - /packages/* kayitlari tutar, SKU ve adet TASIMIYOR (alanlar: Id, Barcode,
+ *     PackageNumber, OrderNumber, MerchantId, DeliveredDate, EtgbNo, HasInvoice).
+ *   - /packages/packagenumber yalnizca kargo bilgisi veriyor.
+ * Geriye tek yol kaldi: paketten OrderNumber alinir, siparis detayi o numarayla
+ * istenir ve kalem fiyatlari oradan okunur. Kapi bu ucu zaten taniyor
+ * ("siparis-detay"), canli araci yoktu.
+ *
+ * SALT OKUNUR. Hicbir siparis durumu, fiyat veya fatura degistirilmez.
+ */
+export async function hbCanliSiparisDetay(env, args = {}) {
+  const mid = env.HB_LIVE_MERCHANT;
+  if (!mid || !env.HB_LIVE_PASS || !env.HB_LIVE_AGENT) {
+    return { hata: "Canli Hepsiburada Secret'lari tanimli degil", yapilandirildi: false };
+  }
+  const no = String(args.siparisNo || "").trim();
+  if (!/^[A-Za-z0-9-]{1,64}$/.test(no)) {
+    return { hata: "siparisNo zorunlu ve yalnizca harf, rakam, tire icerebilir",
+             httpDurum: null, veri: null };
+  }
+  const r = await hbCanliCagir(env, `${HB_CANLI_OMS}/orders/merchantid/${mid}/ordernumber/${no}`);
+  if (r.hata) return r;
+  return {
+    kaynak: "Hepsiburada CANLI /orders/ordernumber (salt okunur)",
+    httpDurum: r.httpDurum, sureMs: r.sureMs, siparisNo: no,
+    veri: hbKisiselAyikla(r.govde),
+    not: "Musteri adi, telefonu ve adresi CIKARILMISTIR. Siparis DEGISTIRILMEDI.",
+  };
+}
+
 /** Canli listeleme kayitlari: urun ve stok takibi (salt okunur). */
 export async function hbCanliListeler(env, args = {}) {
   const mid = env.HB_LIVE_MERCHANT;
