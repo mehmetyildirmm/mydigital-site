@@ -321,7 +321,7 @@ export async function hbBaglantiTesti(env) {
       : basarili === 0 ? "Hiçbir servise erişilemedi."
       : `${basarili}/${testler.length} servis erişilebilir.`,
     not: "SALT OKUNUR test. Hiçbir ürün, fiyat, stok veya sipariş değiştirilmedi. "
-       + "Canlı Hepsiburada sunucuları beyaz listede yoktur. Mevcut entegratöre dokunulmadı.",
+       + "Bu yoklama YALNIZCA SIT sunucularına yapılır; canlı sunucular ayrı araçla (hb_canli_test) denenir. Mevcut entegratöre dokunulmadı.",
   };
 }
 

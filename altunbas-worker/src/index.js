@@ -490,14 +490,21 @@ async function saglik(env) {
     trendyol: { baglanti: c.durum === 200 ? "ok" : "hata", httpDurum: c.durum, sureMs: Date.now() - t0 },
     hepsiburada: {
       /* Eski canlı HB_USER denemesi (kullanıcı adı eksik olduğu için 401 veriyordu). */
-      canli: env.HB_USER ? "yapilandirildi" : "yapilandirilmadi",
+      /* 19.12.2026 DUZELTME: burasi env.HB_USER'a bakiyordu. Oyle bir Secret
+         YOK; canli kimlikler HB_LIVE_AGENT / HB_LIVE_MERCHANT / HB_LIVE_PASS.
+         Bu yuzden canli API 200 dondugu halde panel "yapilandirilmadi" diyordu:
+         gercek durumu YANLIS raporluyordu. */
+      canli: hbCanliYapilandirildi(env) ? "yapilandirildi" : "yapilandirilmadi",
+      canliEksikSecretlar: hbCanliEksikSecretlar(env),
       /* Yeni SIT test bağlantısı — ayrı Secret'lar, salt okunur. */
       sit: hbYapilandirildi(env) ? "yapilandirildi" : "yapilandirilmadi",
       sitEksikSecretlar: hbEksikSecretlar(env),
       not: "SIT test ortamıdır, canlı mağaza verisi DEĞİLDİR.",
       sitYoklama: hbYoklama,
       /* geriye dönük uyum: panel bu alanı okuyor */
-      baglanti: hbYapilandirildi(env) ? "sit-hazir" : (env.HB_USER ? "yapilandirildi" : "yapilandirilmadi"),
+      baglanti: hbCanliYapilandirildi(env)
+        ? (hbYapilandirildi(env) ? "canli-ve-sit-hazir" : "canli-hazir")
+        : (hbYapilandirildi(env) ? "sit-hazir" : "yapilandirilmadi"),
     },
     sonBasariliKontrol: durum.sonBasarili || null,
     sonKontrol: durum.sonKontrol || null,
