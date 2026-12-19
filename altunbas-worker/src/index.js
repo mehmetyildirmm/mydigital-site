@@ -25,7 +25,7 @@ import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
   hbCanliIadeler, hbCanliSiparisler, hbCanliListeler,,
   hbCanliBuybox, hbCanliSorular,
 } from "./hepsiburada.js";
-import { uygulamaIstegi } from "./uygulama.js";
+import { uygulamaIstegi, accessTakimAlani} from "./uygulama.js";
 import { uretimIstegi, uretimOtoDenetim, uretimBiletUret } from "./uretim.js";
 
 const TY_BASE = "https://api.trendyol.com/integration";
@@ -506,6 +506,16 @@ async function saglik(env) {
       baglanti: hbCanliYapilandirildi(env)
         ? (hbYapilandirildi(env) ? "canli-ve-sit-hazir" : "canli-hazir")
         : (hbYapilandirildi(env) ? "sit-hazir" : "yapilandirilmadi"),
+    },
+    /* DERLEME ISARETI (19.12.2026): hangi surumun YAYINDA oldugunu ikimiz de
+       gorelim diye. Dagitim gecikmesi ile kod hatasini birbirine karistirmamak
+       icin gerekli. Sir degildir; yalnizca yapilandirma ozetidir. */
+    derleme: {
+      isaret: "2026-12-19-access-teshis",
+      accessYapilandirildi: !!(env.ACCESS_AUD && env.ACCESS_TEAM),
+      accessTakimAlani: accessTakimAlani(env) || null,
+      sahipEpostasiTanimli: !!env.SAHIP_EPOSTA,
+      uygulamaTeshisi: "/uygulama/profil yaniti 'accessBasliklari' alanini iceriyorsa bu surum yayindadir",
     },
     sonBasariliKontrol: durum.sonBasarili || null,
     sonKontrol: durum.sonKontrol || null,
