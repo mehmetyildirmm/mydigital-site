@@ -23,7 +23,7 @@ import { medyaListe, medyaBilgi, medyaOku, medyaOzet, medyaButunluk, medyaAnahta
 import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
          hbKategoriler, hbYapilandirildi, hbEksikSecretlar, hbTestSiparisiOlustur } from "./hepsiburada.js";
 import { uygulamaIstegi } from "./uygulama.js";
-import { uretimIstegi, uretimOtoDenetim } from "./uretim.js";
+import { uretimIstegi, uretimOtoDenetim, uretimBiletUret } from "./uretim.js";
 
 const TY_BASE = "https://api.trendyol.com/integration";
 const TY_GW = "https://apigw.trendyol.com/integration";
@@ -1627,6 +1627,12 @@ const ARACLAR = [
     }, required: ["govde"] } },
   { name: "hb_sit_kategoriler", description: "Hepsiburada SIT TEST kategori agaci.",
     inputSchema: { type: "object", properties: { sayfa: { type: "number" }, adet: { type: "number" } } } },
+  { name: "uretim_bilet", description: "Onaya bagli TEK KULLANIMLIK yukleme bileti uretir. YALNIZCA Mehmet Bey'in onayladigi, yolu ve SHA-256 ozeti birebir tutan bir kayit varsa bilet cikar. 15 dakika gecerlidir, baska dosyaya tasinamaz. MCP_TOKEN tek basina bilet uretemez.",
+    inputSchema: { type: "object", properties: {
+      onayKaydi: { type: "string", description: "Onay kaydi kimligi, ornegin is-20261219-0001" },
+      yol: { type: "string", description: "Hedef yol, ornegin onayli-icerikler/post.png" },
+      sha256: { type: "string", description: "Dosyanin SHA-256 ozeti (64 onaltilik karakter)" }
+    }, required: ["onayKaydi", "yol", "sha256"] } },
   { name: "uretim_denetim", description: "Uretim yukleme kapisinin GERCEK R2 ortamindaki oto-denetimi: kucuk test dosyasi yukleme, atomik uzerine yazma engeli, geri okuma ve butunluk, silme ucunun yoklugu, jeton denetimleri. Sunucu tarafinda calisir; hicbir jeton yanitta yer almaz. Mevcut altunbas-medya arsivine DOKUNMAZ.",
     inputSchema: { type: "object", properties: {} } },
   { name: "medya_ozet", description: "ALTUNBAS medya kutuphanesi ozeti (Cloudflare R2, kova altunbas-medya). On ek basina nesne sayisi, toplam boyut ve ucretsiz katman kullanimi. SALT OKUNUR.",
@@ -1661,6 +1667,7 @@ async function aracCalistir(env, ad, args = {}) {
     case "hb_sit_liste_sku": return hbListeSku(env, args);
     case "hb_sit_test_siparisi": return hbTestSiparisiOlustur(env, args || {});
     case "hb_sit_kategoriler": return hbKategoriler(env, args);
+    case "uretim_bilet": return uretimBiletUret(env, args);
     case "uretim_denetim": return uretimOtoDenetim(env);
     case "medya_ozet": return medyaOzet(env);
     case "medya_liste": return medyaListe(env, args);

@@ -298,8 +298,29 @@ export async function uretimIstegi(istek, env) {
     );
   }
 
+  // İKİ YOL VARDIR, ikisi de aynı denetimlerden geçer:
+  //  (1) iki sır birlikte (MCP_TOKEN + URETIM_TOKEN) — doğrudan erişim
+  //  (2) onaya bağlı BİLET — sırrı taşıyamayan oturumlar için
+  // Bilet yolunda gövde okunmadan ÖNCE biçim ve süre denetlenir; imza ise
+  // SHA-256 hesaplandıktan SONRA doğrulanır, çünkü imza özete bağlıdır.
+  const biletBasligi = istek.headers.get("X-Bilet") || "";
+  const biletOnayKaydi = istek.headers.get("X-Onay-Kaydi") || "";
   const kimlik = uretimKimligi(istek, env);
-  if (!kimlik.gecerli) return yanit({ hata: kimlik.sebep }, kimlik.kod);
+  let biletliMi = false;
+
+  if (!kimlik.gecerli) {
+    if (!biletBasligi) return yanit({ hata: kimlik.sebep }, kimlik.kod);
+    if (kimlik.kod === 503) return yanit({ hata: kimlik.sebep }, 503);
+    // Bilet var: önce ucuz denetimler, gövdeyi boşuna okumayalım.
+    const onDenetim = await biletDogrula(env, biletBasligi, yol, "0".repeat(64));
+    if (!onDenetim.gecerli && onDenetim.sebep !== "Bilet bu dosya için geçerli değil.") {
+      return yanit({ hata: onDenetim.sebep }, 401);
+    }
+    if (!/^[a-z0-9-]{6,64}$/.test(biletOnayKaydi)) {
+      return yanit({ hata: "Bilet ile yüklemede X-Onay-Kaydi başlığı zorunludur." }, 400);
+    }
+    biletliMi = true;
+  }
 
   if (!env.URETIM) {
     return yanit({ hata: "Üretim kovası bağlanmadı (URETIM binding yok)." }, 503);
@@ -357,6 +378,16 @@ export async function uretimIstegi(istek, env) {
     );
   }
 
+  // ---- BİLETİN İMZASI: yol + özet birlikte imzalanmıştır ----
+  // Bilet başka bir dosyaya veya başka bir içeriğe TAŞINAMAZ.
+  if (biletliMi) {
+    const b = await biletDogrula(env, biletBasligi, yol, gercekOzet);
+    if (!b.gecerli) return yanit({ hata: b.sebep, yol }, 403);
+    // Bilet, onay kaydına bağlıdır: kayıt hâlâ geçerli mi, kullanılmış mı?
+    const o = await onayKaydiDogrula(env, biletOnayKaydi, yol, gercekOzet);
+    if (!o.gecerli) return yanit({ hata: o.sebep, yol, onayKaydi: biletOnayKaydi }, 403);
+  }
+
   // Onaylı arşive yazmak için GERÇEK onay kaydı gerekir.
   // Bu denetim ÖZET HESAPLANDIKTAN SONRA yapılır: kayıt yalnızca onaylanmış
   // dosyanın kendisine izin verir, başka bir içerik aynı onayla geçemez.
@@ -396,10 +427,18 @@ export async function uretimIstegi(istek, env) {
     );
   }
 
+  // TEK KULLANIMLIK: yazma başarılıysa onay kaydı tüketilir, bilet bir daha
+  // işe yaramaz. Yazma başarısızsa tüketilmez, Mehmet Bey tekrar onaylamak
+  // zorunda kalmaz.
+  let tuketildi = null;
+  if (biletliMi) tuketildi = await onayKaydiTuket(env, biletOnayKaydi);
+
   return yanit(
     {
       durum: "yazildi",
       yol,
+      yontem: biletliMi ? "bilet" : "iki-sir",
+      onayTuketildi: tuketildi,
       boyut: baytlar.length,
       sha256: gercekOzet,
       icerikTipi,
@@ -546,4 +585,120 @@ export async function uretimOtoDenetim(env) {
     not: "Bu denetim sunucuda calisti. Hicbir jeton yanitta yer almaz. "
        + "Mevcut altunbas-medya kovasina DOKUNULMADI; bu kodda o baglamanin adi gecmez.",
   };
+}
+
+/* ==========================================================================
+   ONAYA BAĞLI YÜKLEME BİLETİ
+   Mehmet Bey 19.12.2026 onayı (A seçeneği):
+     "Tek kullanımlık, 15 dakika geçerli, ilgili dosya yolu ve SHA-256 özetiyle
+      eşleşen, onay kaydına bağlı imzalı bilet. Onaylanmamış dosyalara bilet
+      oluşturma. Bir onay başka bir dosya için kullanılamamalı. Süresi dolmuş
+      veya kullanılmış biletler reddedilmeli."
+
+   Neden gerekli: üretimi yapan zamanlanmış oturum URETIM_TOKEN'ı taşıyamaz
+   (sırrı görev metnine yazmak olurdu). Bilet, sırrı dışarı çıkarmadan
+   TEK BİR dosyaya izin verir.
+
+   MCP_TOKEN tek başına hâlâ HİÇBİR ŞEY yapamaz: bilet ancak Mehmet Bey'in
+   onayladığı, yolu ve özeti birebir tutan bir kayıt varsa üretilir.
+   ========================================================================== */
+
+export const BILET_SURE_MS = 15 * 60 * 1000;
+
+/** Bilet imza anahtarı URETIM_TOKEN'dan türetilir; yeni sır üretilmez. */
+async function biletAnahtari(env) {
+  const ham = new TextEncoder().encode("altunbas-uretim-bilet-v1|" + env.URETIM_TOKEN);
+  const tohum = await crypto.subtle.digest("SHA-256", ham);
+  return crypto.subtle.importKey("raw", tohum, { name: "HMAC", hash: "SHA-256" },
+    false, ["sign", "verify"]);
+}
+
+const onaltilik = (tampon) =>
+  [...new Uint8Array(tampon)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+function biletGovde(yol, ozet, bitis, tuz) {
+  return `v1|${yol}|${ozet}|${bitis}|${tuz}`;
+}
+
+/**
+ * Bilet üretir — YALNIZCA geçerli bir onay kaydı varsa.
+ * Onay kaydı yolu ve sha256'yı birebir tutmazsa bilet ÇIKMAZ.
+ */
+export async function uretimBiletUret(env, { onayKaydi, yol, sha256 } = {}) {
+  if (!env.URETIM_TOKEN) return { hata: "Üretim kapısı yapılandırılmadı.", kod: 503 };
+  if (!env.URETIM) return { hata: "Üretim kovası bağlanmadı.", kod: 503 };
+
+  try {
+    uretimYoluDenetle(yol);
+  } catch (e) {
+    return { hata: e instanceof UretimRed ? e.message : "Yol geçersiz.", kod: 400 };
+  }
+  const ozet = String(sha256 || "").toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(ozet)) {
+    return { hata: "sha256 gerekli (64 onaltılık karakter).", kod: 400 };
+  }
+  if (!/^[a-z0-9-]{6,64}$/.test(String(onayKaydi || ""))) {
+    return { hata: "Geçerli bir onay kaydı kimliği gerekli.", kod: 400 };
+  }
+
+  // ---- ÇEKİRDEK ŞART: ONAY KAYDI BU DOSYAYA AİT OLMALI ----
+  const onay = await onayKaydiDogrula(env, onayKaydi, yol, ozet);
+  if (!onay.gecerli) {
+    return { hata: onay.sebep, kod: 403, onayKaydi };
+  }
+
+  const bitis = Date.now() + BILET_SURE_MS;
+  const tuz = onaltilik(crypto.getRandomValues(new Uint8Array(8)));
+  const anahtar = await biletAnahtari(env);
+  const imza = await crypto.subtle.sign("HMAC", anahtar,
+    new TextEncoder().encode(biletGovde(yol, ozet, bitis, tuz)));
+
+  return {
+    bilet: `v1.${bitis}.${tuz}.${onaltilik(imza)}`,
+    yol, sha256: ozet, onayKaydi,
+    gecerlilikBitisi: new Date(bitis).toISOString(),
+    saniye: Math.round(BILET_SURE_MS / 1000),
+    kullanim: "PUT /uretim/<yol> isteğinde X-Bilet başlığıyla gönderin. "
+            + "Bilet TEK KULLANIMLIKTIR ve yalnızca bu yola, bu özete geçerlidir.",
+  };
+}
+
+/** Bileti doğrular. Yol veya özet tutmazsa, süresi dolmuşsa geçersizdir. */
+export async function biletDogrula(env, bilet, yol, ozet) {
+  if (typeof bilet !== "string" || !bilet.startsWith("v1.")) {
+    return { gecerli: false, sebep: "Bilet biçimi tanınmadı." };
+  }
+  const parca = bilet.split(".");
+  if (parca.length !== 4) return { gecerli: false, sebep: "Bilet biçimi tanınmadı." };
+  const bitis = Number(parca[1]);
+  if (!Number.isFinite(bitis)) return { gecerli: false, sebep: "Bilet biçimi tanınmadı." };
+  if (!/^[0-9a-f]{16}$/.test(parca[2]) || !/^[0-9a-f]{64}$/.test(parca[3])) {
+    return { gecerli: false, sebep: "Bilet biçimi tanınmadı." };
+  }
+  if (Date.now() > bitis) return { gecerli: false, sebep: "Biletin süresi dolmuş." };
+
+  const anahtar = await biletAnahtari(env);
+  const beklenen = onaltilik(await crypto.subtle.sign("HMAC", anahtar,
+    new TextEncoder().encode(biletGovde(yol, ozet, bitis, parca[2]))));
+  // Yol veya özet farklıysa imza tutmaz: bilet başka dosyaya TAŞINAMAZ.
+  if (!esitSabitZaman(beklenen, parca[3])) {
+    return { gecerli: false, sebep: "Bilet bu dosya için geçerli değil." };
+  }
+  return { gecerli: true, bitis };
+}
+
+/** Onay kaydını kullanılmış işaretler — biletin TEK KULLANIMLIK olmasını sağlar. */
+export async function onayKaydiTuket(env, kimlik) {
+  if (!env.DURUM) return false;
+  try {
+    const anahtar = "onay/" + kimlik;
+    const kayit = await env.DURUM.get(anahtar, "json");
+    if (!kayit) return false;
+    await env.DURUM.put(anahtar, JSON.stringify({
+      ...kayit, kullanildi: true, kullanimZamani: new Date().toISOString(),
+    }));
+    return true;
+  } catch {
+    return false;
+  }
 }
