@@ -251,6 +251,39 @@ async function kvYaz(env, anahtar, deger) {
 function istanbulGunu(simdi = new Date()) {
   return new Date(simdi.getTime() + 3 * 3600_000).toISOString().slice(0, 10);
 }
+/**
+ * Başarılı bir MCP çağrısını kaydeder — ama yalnızca GEREKİYORSA.
+ *
+ * KV günlük 1.000 yazma sınırı vardır; her MCP çağrısında yazmak bu bütçeyi
+ * tüketirdi. Bu yüzden yalnızca şu iki durumda yazılır:
+ *   - "mcp" kaynaklı, henüz çözülmemiş bir hata kaydı duruyorsa, VEYA
+ *   - son başarı damgası 10 dakikadan eskiyse (damga tazeliğini korumak için).
+ */
+async function mcpBasariKaydet(env) {
+  try {
+    const durum = await kvOku(env, "durum", {});
+    const hatalar = Array.isArray(durum.hatalar) ? durum.hatalar : [];
+    const sonBasari = (durum.isBasari || {}).mcp;
+    const sonBasariMs = sonBasari ? Date.parse(sonBasari) : 0;
+    const simdi = Date.now();
+
+    const cozulmemisVar = hatalar.some((h) => {
+      if (!h || h.kaynak !== "mcp") return false;
+      const t = Date.parse(h.zaman);
+      return Number.isFinite(t) && !(sonBasariMs && sonBasariMs > t);
+    });
+    if (!cozulmemisVar && sonBasariMs && simdi - sonBasariMs < 600_000) return;
+
+    const yeni = { ...durum, isBasari: { ...(durum.isBasari || {}), mcp: new Date(simdi).toISOString() } };
+    if (yeni.ardisikHata && yeni.ardisikHata.mcp) {
+      yeni.ardisikHata = { ...yeni.ardisikHata, mcp: 0 };
+    }
+    await kvYaz(env, "durum", yeni);
+  } catch {
+    /* Başarı damgası yazılamazsa istek yine de başarılıdır: yutulur. */
+  }
+}
+
 async function hataKaydet(env, kaynak, mesaj) {
   const liste = await kvOku(env, "hatalar", []);
   liste.unshift({ zaman: new Date().toISOString(), kaynak, mesaj: String(mesaj).slice(0, 300) });
@@ -1075,7 +1108,7 @@ async function tabloAnaliz(env, { satisGun = 30, dilim = null, dilimBoyu = 120, 
      stok 6 sayfa + buybox 25 grup + satış (14 günlük dilim başına ~1) = güvenli.
      satisGun büyüdükçe dilim sayısı artar; 56 gün üstü bütçeyi zorlar. */
   const st = await tabloStok(env);
-  const bb = await tabloBuybox(env, { enFazla: 250, hazirStok: st });
+  const bb = await tabloBuybox(env, { enFazla: 400, hazirStok: st });
   const sh = await satisHizi(env, { gun: Math.min(satisGun, 56) });
 
   const bbHarita = {};
@@ -1511,7 +1544,7 @@ async function tabloStok(env, { dilim = null, dilimBoyu = 150, satirsiz = false 
   };
 }
 
-async function tabloBuybox(env, { enFazla = 250, hazirStok = null } = {}) {
+async function tabloBuybox(env, { enFazla = 400, hazirStok = null } = {}) {
   /* Alt istek sınırı (çağrı başına 50): analiz aracı stok tablosunu zaten
      okuduğu için onu tekrar çekmek yerine hazır olanı kullanır. */
   const st = hazirStok || await tabloStok(env);
@@ -1697,7 +1730,17 @@ export default {
       }
     }
     if (u.pathname === "/mcp" && request.method === "POST") {
-      try { return await mcpIstek(request, env); }
+      try {
+        const cevap = await mcpIstek(request, env);
+        // Başarılı MCP çağrısını kaydet. Bu olmadan "mcp" kaynaklı bir hata
+        // ASLA çözülmüş sayılamıyordu: hatalariAyir() bir hatayı ancak aynı
+        // kaynak için DAHA YENİ bir başarı varsa "çözülen"e taşır ve
+        // isBasari.mcp hiçbir yerde yazılmıyordu. Bu yüzden 18.12'deki
+        // "gun is not defined" kayıtları düzeltilmesine rağmen günlerce
+        // "AKTİF hata" olarak göründü.
+        await mcpBasariKaydet(env);
+        return cevap;
+      }
       catch (e) { await hataKaydet(env, "mcp", e.message || e); return json({ hata: String(e) }, 500); }
     }
     return json({ hata: "bulunamadi" }, 404);
