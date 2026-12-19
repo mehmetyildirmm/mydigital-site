@@ -24,6 +24,7 @@ import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
          hbKategoriler, hbYapilandirildi, hbEksikSecretlar, hbTestSiparisiOlustur, hbCanliBaglantiTesti, hbCanliYapilandirildi, hbCanliEksikSecretlar,
   hbCanliIadeler, hbCanliSiparisler, hbCanliListeler,
   hbCanliBuybox, hbCanliSorular,
+  hbCanliPaketler, hbCanliPaketDetay,
 } from "./hepsiburada.js";
 import { uygulamaIstegi, accessTakimAlani } from "./uygulama.js";
 import { uretimIstegi, uretimOtoDenetim, uretimBiletUret } from "./uretim.js";
@@ -1632,6 +1633,10 @@ const ARACLAR = [
     inputSchema: { type: "object", properties: { satisGun: { type: "number" }, dilim: { type: "number" }, dilimBoyu: { type: "number" }, satirsiz: { type: "boolean" } } } },
   { name: "hb_canli_test", description: "Hepsiburada CANLI ortam baglanti testi (SALT OKUNUR). Iki Basic kimlik bicimini sirayla dener ve hangisinin calistigini raporlar. 403 donerse entegrator yetkisi henuz aktif degildir. Hicbir Secret degeri donmez. POST/PUT/PATCH/DELETE YAPILMAZ.",
     inputSchema: { type: "object", properties: {} } },
+  { name: "hb_canli_paketler", description: "Hepsiburada CANLI paket ve kargo durumlari (SALT OKUNUR). durum: paketlenmis (varsayilan, paketlenecek siparisler) | kargoda | teslim | teslimEdilemedi | faturasiz. Kayit sinirlari resmi: paketlenmis 10, digerleri 50. Tarih araligi EN FAZLA 24 SAAT; daha genisi dilimlere bolunmelidir. Musteri kisisel verileri yanittan CIKARILIR. Paketlenecek siparis sayisinin 0 olmasi toplam satisin 0 oldugu anlamina GELMEZ.",
+    inputSchema: { type: "object", properties: { durum: { type: "string" }, limit: { type: "number" }, offset: { type: "number" }, baslangic: { type: "string", description: "YYYY-AA-GG SS:dd" }, bitis: { type: "string" } } } },
+  { name: "hb_canli_paket_detay", description: "Hepsiburada CANLI tek paketin kargo bilgisi (SALT OKUNUR). paketNo zorunlu. Musteri kisisel verileri CIKARILIR. Kargo islemi YAPILMAZ.",
+    inputSchema: { type: "object", properties: { paketNo: { type: "string" } }, required: ["paketNo"] } },
   { name: "hb_canli_buybox", description: "Hepsiburada CANLI buybox siralamasi (SALT OKUNUR). EN FAZLA 10 SKU sorgulanabilir (resmi sinir); fazlasi reddedilir, listeyi 10'luk gruplara bolun. Yalnizca satista (IsSalable) SKU'lar icin anlamlidir. Her satici icin sira, fiyat, kargoya verilis suresi ve magaza puani doner. Fiyat DEGISTIRILMEZ.",
     inputSchema: { type: "object", properties: { skular: { type: "array", items: { type: "string" }, description: "En fazla 10 Hepsiburada SKU" } }, required: ["skular"] } },
   { name: "hb_canli_sorular", description: "Hepsiburada CANLI musteri sorulari, Saticiya Sor (SALT OKUNUR). Parametresiz cagrilirsa cevap BEKLEYEN sorular doner (durum 1). sayilar:true soru sayilarini verir. numara verilirse o sorunun detayi doner. Musteri kisisel verileri yanittan CIKARILIR. Soru YANITLAMA ucu YOKTUR; cevap taslaklari Mehmet Bey'in onayina sunulur, hicbir cevap gonderilmez.",
@@ -1697,6 +1702,8 @@ async function aracCalistir(env, ad, args = {}) {
     case "sistem_durumu": return saglik(env);
     case "tablo_analiz": return tabloAnaliz(env, args);
     case "hb_canli_test": return hbCanliBaglantiTesti(env);
+    case "hb_canli_paketler": return hbCanliPaketler(env, args || {});
+    case "hb_canli_paket_detay": return hbCanliPaketDetay(env, args || {});
     case "hb_canli_buybox": return hbCanliBuybox(env, args || {});
     case "hb_canli_sorular": return hbCanliSorular(env, args || {});
     case "hb_canli_iadeler": return hbCanliIadeler(env, args || {});

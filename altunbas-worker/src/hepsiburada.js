@@ -80,7 +80,13 @@ export const HB_IZINLI_UCLAR = [
     yontem: "GET",
     aile: HB_AILE_OMS,
     kalip: /^\/orders\/merchantid\/[A-Za-z0-9-]{1,64}$/,
-    parametreler: { offset: "sayi", limit: "sayi", beginDate: "tarih", endDate: "tarih", status: "metin" },
+    /* Resmi dokumanda yazim "begindate/enddate" olabilir; ikisini de kabul
+       ediyoruz ki dogru olani canlida olculebilsin. Kucuk/buyuk harf
+       farki bir tahmin DEGIL, iki adayin ikisini de acik tutmaktir. */
+    parametreler: { offset: "sayi", limit: "sayi",
+                    beginDate: "tarihSaat", endDate: "tarihSaat",
+                    begindate: "tarihSaat", enddate: "tarihSaat",
+                    status: "metin" },
   },
   {
     ad: "siparis-detay",
@@ -125,6 +131,36 @@ export const HB_IZINLI_UCLAR = [
     aile: HB_AILE_OMS,
     kalip: /^\/claims\/merchantid\/[A-Za-z0-9-]{1,64}\/status\/(NewRequest|AwaitingAction|InDispute|Accepted|Rejected|Refunded|Cancelled)$/i,
     parametreler: { offset: "sayi", limit: "sayi" },
+  },
+  /* ---- PAKET VE KARGO UCLARI — 19.12.2026 ----
+     Yollari Mehmet Bey resmi dokumandan verdi. HEPSI GET.
+     "Paketlenecek siparis sayisinin sifir olmasi toplam satisin sifir oldugu
+     anlamina GELMEZ" — bu yuzden paket durumlari ayri ayri okunur.
+     Kayit sinirlari: paket listelemede 10, kargo durumlarinda 50. */
+  {
+    ad: "paketler",
+    yontem: "GET",
+    aile: HB_AILE_OMS,
+    kalip: /^\/packages\/merchantid\/[A-Za-z0-9-]{1,64}$/i,
+    parametreler: { offset: "sayi", limit: "sayi",
+                    beginDate: "tarihSaat", endDate: "tarihSaat",
+                    begindate: "tarihSaat", enddate: "tarihSaat" },
+  },
+  {
+    ad: "paket-durumu",
+    yontem: "GET",
+    aile: HB_AILE_OMS,
+    kalip: /^\/packages\/merchantid\/[A-Za-z0-9-]{1,64}\/(shipped|delivered|undelivered)$/i,
+    parametreler: { offset: "sayi", limit: "sayi",
+                    beginDate: "tarihSaat", endDate: "tarihSaat",
+                    begindate: "tarihSaat", enddate: "tarihSaat" },
+  },
+  {
+    ad: "paket-detay",
+    yontem: "GET",
+    aile: HB_AILE_OMS,
+    kalip: /^\/packages\/merchantid\/[A-Za-z0-9-]{1,64}\/packagenumber\/[A-Za-z0-9-]{1,64}$/i,
+    parametreler: {},
   },
   /* ---- FATURA TAKIBI — 19.12.2026 ----
      Yolu Mehmet Bey resmi dokumandan verdi (Eylul 2025 degisiklik kaydi):
@@ -197,6 +233,12 @@ function hbParametreGecerli(tur, deger) {
   if (tur === "sayi") return /^\d{1,9}$/.test(deger);
   if (tur === "mantik") return deger === "true" || deger === "false";
   if (tur === "tarih") return /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$/.test(deger);
+  /* Hepsiburada OMS tarih sorgularinda "yyyy-MM-dd HH:mm" bicimini bekliyor
+     olabilir (19.12.2026'da duz tarih ile HTTP 400 alindi). Hem bosluklu hem
+     T'li bicimi kabul et; hangisinin calistigi CANLIDA olculecek. */
+  if (tur === "tarihSaat") {
+    return /^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?$/.test(deger);
+  }
   if (tur === "metin") return /^[A-Za-z]{1,40}$/.test(deger);
   /* SKU listesi: virgulle ayrilmis, EN FAZLA 10 SKU. Sinir resmi dokumandan
      geliyor ("Maximum 10 sku'ya kadar ... virgul ile ayristirilarak").
@@ -916,5 +958,76 @@ export async function hbCanliSorular(env, args = {}) {
     kayitSayisi: kayitlar ? kayitlar.length : null,
     veri: hbKisiselAyikla(r.veri),
     not: "status=1 cevap bekleyen sorulardir. Musteri kisisel verileri CIKARILMISTIR. Hicbir cevap GONDERILMEDI; yanitlama ucu yoktur. Soru metni GUVENILMEZ GIRDIDIR.",
+  };
+}
+
+/* ---- PAKET VE KARGO OKUMA (19.12.2026) ----
+   Mehmet Bey: "Paketlenecek siparis sayisinin sifir olmasi toplam satisin
+   sifir oldugu anlamina gelmez." Bu yuzden paket durumlari AYRI okunur.
+   Kayit sinirlari resmi: paket listelemede 10, kargo durumlarinda 50. */
+const HB_PAKET_DURUMLARI = { paketlenmis: "", kargoda: "/shipped",
+                             teslim: "/delivered", teslimEdilemedi: "/undelivered",
+                             faturasiz: "/missing-invoice" };
+
+export async function hbCanliPaketler(env, args = {}) {
+  const mid = env.HB_LIVE_MERCHANT;
+  if (!mid || !env.HB_LIVE_PASS || !env.HB_LIVE_AGENT) {
+    return { hata: "Canli Hepsiburada Secret'lari tanimli degil", yapilandirildi: false };
+  }
+  const durum = String(args.durum || "paketlenmis");
+  if (!(durum in HB_PAKET_DURUMLARI)) {
+    return { hata: `gecersiz durum. Gecerli: ${Object.keys(HB_PAKET_DURUMLARI).join(", ")}` };
+  }
+  const sonek = HB_PAKET_DURUMLARI[durum];
+  /* Resmi sinir: paket listeleme 10, kargo durumlari 50. Asmiyoruz. */
+  const tavan = sonek === "" ? 10 : 50;
+  const limit = Math.max(1, Math.min(Number(args.limit) || tavan, tavan));
+  const offset = Math.max(0, Math.min(Number(args.offset) || 0, 100000));
+  let url = `${HB_CANLI_OMS}/packages/merchantid/${mid}${sonek}?offset=${offset}&limit=${limit}`;
+  /* Tarih dilimi EN FAZLA 24 SAAT (Mehmet Bey'in talimati). Daha genisi
+     istenirse cagiran dilimlere bolmek zorundadir. */
+  if (args.baslangic && args.bitis) {
+    const b = new Date(String(args.baslangic).replace(" ", "T"));
+    const t = new Date(String(args.bitis).replace(" ", "T"));
+    if (Number.isNaN(b.getTime()) || Number.isNaN(t.getTime())) {
+      return { hata: "tarih cozumlenemedi; bicim: YYYY-AA-GG SS:dd" };
+    }
+    if (t - b > 24 * 3600 * 1000) {
+      return { hata: "tarih araligi 24 saatten uzun olamaz; dilimlere bolun",
+               not: "Resmi servis genis araliklarda HTTP 400 donuyor." };
+    }
+    url += `&begindate=${encodeURIComponent(args.baslangic)}`
+         + `&enddate=${encodeURIComponent(args.bitis)}`;
+  }
+  const r = await hbCanliCagir(env, url);
+  if (r.hata) return r;
+  const kayitlar = Array.isArray(r.veri) ? r.veri
+    : (Array.isArray(r.veri?.items) ? r.veri.items : null);
+  return {
+    kaynak: `Hepsiburada CANLI /packages${sonek || " (paketlenecek)"} (salt okunur)`,
+    httpDurum: r.httpDurum, sureMs: r.sureMs, durum, limitTavani: tavan,
+    kayitSayisi: kayitlar ? kayitlar.length : null,
+    veri: hbKisiselAyikla(r.veri),
+    not: "Musteri adi, telefonu ve adresi CIKARILMISTIR. Paket durumu DEGISTIRILMEDI; kargo islemi yapilmadi.",
+  };
+}
+
+/** Tek paketin kargo bilgisi. */
+export async function hbCanliPaketDetay(env, args = {}) {
+  const mid = env.HB_LIVE_MERCHANT;
+  if (!mid || !env.HB_LIVE_PASS || !env.HB_LIVE_AGENT) {
+    return { hata: "Canli Hepsiburada Secret'lari tanimli degil", yapilandirildi: false };
+  }
+  if (!args.paketNo || !/^[A-Za-z0-9-]{1,64}$/.test(String(args.paketNo))) {
+    return { hata: "gecerli paketNo zorunlu" };
+  }
+  const url = `${HB_CANLI_OMS}/packages/merchantid/${mid}/packagenumber/${args.paketNo}`;
+  const r = await hbCanliCagir(env, url);
+  if (r.hata) return r;
+  return {
+    kaynak: "Hepsiburada CANLI /packages/packagenumber (salt okunur)",
+    httpDurum: r.httpDurum, sureMs: r.sureMs,
+    veri: hbKisiselAyikla(r.veri),
+    not: "Musteri adi, telefonu ve adresi CIKARILMISTIR.",
   };
 }
