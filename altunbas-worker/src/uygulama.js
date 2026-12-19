@@ -274,6 +274,19 @@ nav button[aria-selected="true"]{color:var(--mavi)}
 .yukleniyor{text-align:center;color:var(--soluk);padding:28px 10px;font-size:14px}
 .bos{text-align:center;color:var(--soluk);padding:22px 10px;font-size:13.5px}
 a.ind{color:var(--mavi);text-decoration:none;font-weight:600}
+label.alan{display:block;margin:12px 0 5px;font-size:12.5px;color:var(--soluk);
+  font-weight:650;text-transform:uppercase;letter-spacing:.4px}
+select,input[type=text],textarea{width:100%;padding:12px;border-radius:10px;
+  border:1px solid var(--cizgi);background:var(--zemin);color:var(--metin);
+  font:inherit;font-size:16px;min-height:46px}
+textarea{min-height:96px;resize:vertical}
+button.birincil{width:100%;padding:14px;border:0;border-radius:12px;
+  background:var(--mavi);color:#fff;font:inherit;font-size:16px;font-weight:650;
+  margin-top:16px;cursor:pointer;min-height:50px}
+button.birincil:disabled{opacity:.55}
+.sonuc{margin-top:12px;padding:12px;border-radius:10px;font-size:13.5px}
+.sonuc.iyi{background:rgba(15,157,88,.12);color:var(--iyi)}
+.sonuc.kotu{background:rgba(217,48,37,.12);color:var(--kotu)}
 </style></head><body>
 <header>
   <h1>ALTUNBAŞ AI OFFICE</h1>
@@ -285,6 +298,7 @@ a.ind{color:var(--mavi);text-decoration:none;font-weight:600}
   <button role="tab" data-ekran="ofis" aria-selected="false"><span class="ikon">🏢</span>Ofis</button>
   <button role="tab" data-ekran="gorevler" aria-selected="false"><span class="ikon">✓</span>Görevler</button>
   <button role="tab" data-ekran="pazaryeri" aria-selected="false"><span class="ikon">🛒</span>Pazaryeri</button>
+  <button role="tab" data-ekran="islem" aria-selected="false"><span class="ikon">✎</span>İşlem</button>
   <button role="tab" data-ekran="sistem" aria-selected="false"><span class="ikon">⚙️</span>Sistem</button>
 </nav>
 <div class="perde" id="perde"></div>
@@ -296,6 +310,7 @@ a.ind{color:var(--mavi);text-decoration:none;font-weight:600}
 "use strict";
 const $ = (s) => document.querySelector(s);
 let VERI = null, PROFIL = null, EKRAN = "ozet", GOREV_SUZGEC = "bekliyor";
+let ISLEM_IZIN = [], ISLEM_KUYRUK = [];
 
 /* ---- TÜRKÇE BİÇİMLENDİRME ---- */
 const PARA = new Intl.NumberFormat("tr-TR", { style:"currency", currency:"TRY",
@@ -511,6 +526,49 @@ function ekranSistem(){
   return h;
 }
 
+function ekranIslem(){
+  if(!PROFIL || !PROFIL.girisVar){
+    return '<div class="kart uyari"><b>Yetki okunuyor…</b></div>';
+  }
+  const yapabilir = Array.isArray(ISLEM_IZIN) ? ISLEM_IZIN : [];
+  if(!yapabilir.length){
+    return '<div class="kart uyari"><b>Bu hesabın işlem yetkisi yok.</b>'
+      + '<div class="not">Görev verme ve içerik onaylama yetkisi tanımlı değil.</div></div>';
+  }
+  const kisiler = (VERI.ofis && VERI.ofis.personel) || [];
+  let h = '<div class="kart"><h2>Yeni işlem</h2><form id="islemForm">'
+    + '<label class="alan" for="iTur">İşlem türü</label><select id="iTur">'
+    + yapabilir.map(t => '<option value="'+kacar(t.kod)+'">'+kacar(t.ad)+'</option>').join('')
+    + '</select>'
+    + '<label class="alan" for="iHedef">Hedef</label><select id="iHedef">'
+    + (kisiler.length
+        ? kisiler.map(x => '<option value="'+kacar(x.kod)+'">'+kacar(x.unvan||x.kod)+'</option>').join('')
+        : '<option value="genel-mudur">Genel Müdür</option>')
+    + '</select>'
+    + '<label class="alan" for="iBaslik">Başlık</label>'
+    + '<input type="text" id="iBaslik" maxlength="140" placeholder="Kısa ve net" required>'
+    + '<label class="alan" for="iAciklama">Açıklama</label>'
+    + '<textarea id="iAciklama" maxlength="1200" placeholder="Ne yapılsın, neden"></textarea>'
+    + '<label class="alan" for="iOncelik">Öncelik</label><select id="iOncelik">'
+    + '<option value="1">1 — acil</option><option value="2">2 — yüksek</option>'
+    + '<option value="3" selected>3 — normal</option><option value="4">4 — düşük</option>'
+    + '<option value="5">5 — sıra bekler</option></select>'
+    + '<button type="submit" class="birincil" id="iGonder">İşlemi gönder</button>'
+    + '<div id="iSonuc"></div></form>'
+    + '<div class="not">Bu işlem kuyruğa alınır ve panele aktarılır. '
+    + 'Fiyat, stok, ilan, sipariş, iade ve reklam değişikliği bu ekrandan YAPILAMAZ.</div></div>';
+  const kuyruk = Array.isArray(ISLEM_KUYRUK) ? ISLEM_KUYRUK : [];
+  h += '<div class="kart"><h2>Gönderdiğim işlemler ('+sayi(kuyruk.length)+')</h2>';
+  if(!kuyruk.length) h += '<div class="bos">Henüz işlem göndermediniz.</div>';
+  else for(const x of kuyruk.slice(0,20)){
+    h += '<div class="sat"><span style="flex:1">'+kacar(x.baslik)
+      + '<div class="not" style="margin-top:2px">'+kacar(x.hedef||'')+' · '+saat(x.olusturma)+'</div></span>'
+      + rozet({durum: x.durum === "islendi" ? "iyi" : "bekle", yazi: x.durum})+'</div>';
+  }
+  h += '</div>';
+  return h;
+}
+
 /* ---- PERSONEL KARTI ---- */
 function kisiAc(kod){
   const o = VERI.ofis || {}, kisi = (o.personel || []).find(x => x.kod === kod);
@@ -555,12 +613,48 @@ function kisiKapat(){ $("#perde").dataset.acik = "0"; $("#altsayfa").dataset.aci
 function ciz(){
   if(!VERI){ return; }
   const ciziciler = { ozet:ekranOzet, ofis:ekranOfis, gorevler:ekranGorevler,
-                      pazaryeri:ekranPazaryeri, sistem:ekranSistem };
+                      pazaryeri:ekranPazaryeri, islem:ekranIslem, sistem:ekranSistem };
   $("#govde").innerHTML = (ciziciler[EKRAN] || ekranOzet)();
   for(const d of document.querySelectorAll("#menu button")){
     d.setAttribute("aria-selected", String(d.dataset.ekran === EKRAN));
   }
 }
+document.addEventListener("submit", async (e) => {
+  if(e.target.id !== "islemForm") return;
+  e.preventDefault();
+  const dugme = $("#iGonder"), sonuc = $("#iSonuc");
+  dugme.disabled = true; dugme.textContent = "Gönderiliyor…";
+  /* Tekrar gonderim korumasi: her gonderim icin TEK anahtar. */
+  const anahtar = "mob-" + Date.now().toString(36) + "-"
+    + Math.random().toString(36).slice(2, 10);
+  try{
+    const y = await fetch("/uygulama/islem", {
+      method:"POST", credentials:"include", cache:"no-store",
+      headers:{ "Content-Type":"application/json" },
+      body: JSON.stringify({
+        tur: $("#iTur").value, hedef: $("#iHedef").value,
+        baslik: $("#iBaslik").value, aciklama: $("#iAciklama").value,
+        oncelik: Number($("#iOncelik").value), istemciAnahtari: anahtar,
+      }),
+    });
+    const v = await y.json().catch(()=>({}));
+    if(y.ok && (v.yazildi || v.tekrar)){
+      sonuc.className = "sonuc iyi";
+      sonuc.textContent = v.tekrar
+        ? "Bu işlem zaten alınmıştı (" + v.islemId + ")."
+        : "İşlem kuyruğa alındı: " + v.islemId;
+      $("#iBaslik").value = ""; $("#iAciklama").value = "";
+      islemleriTazele();
+    } else {
+      sonuc.className = "sonuc kotu";
+      sonuc.textContent = (v.hata || "İşlem alınamadı") +
+        (v.gereken ? " (gereken yetki: " + v.gereken + ")" : "");
+    }
+  }catch(err){
+    sonuc.className = "sonuc kotu"; sonuc.textContent = "Bağlantı hatası: " + err.message;
+  }
+  dugme.disabled = false; dugme.textContent = "İşlemi gönder";
+});
 document.addEventListener("click", (e) => {
   const sek = e.target.closest("#menu button");
   if(sek){ EKRAN = sek.dataset.ekran; ciz(); window.scrollTo(0,0); return; }
@@ -570,6 +664,17 @@ document.addEventListener("click", (e) => {
   if(kisi){ kisiAc(kisi.dataset.kisi); return; }
   if(e.target.closest("#kapatDugme") || e.target.id === "perde"){ kisiKapat(); }
 });
+
+async function islemleriTazele(){
+  try{
+    const y = await fetch("/uygulama/islem", {credentials:"include", cache:"no-store"});
+    if(!y.ok) return;
+    const v = await y.json();
+    ISLEM_IZIN = v.yapabilecekleriniz || [];
+    ISLEM_KUYRUK = v.islemler || [];
+    if(EKRAN === "islem") ciz();
+  }catch(e){}
+}
 
 /* ---- VERİ ---- */
 async function yukle(){
@@ -599,6 +704,8 @@ async function yukle(){
         $("#kim").textContent = (VERI.kullanici || "oturum açık") + (ad ? " · " + ad : "");
       }
     }
+    await islemleriTazele();
+    if(EKRAN === "islem") ciz();
   }catch(err){
     $("#govde").innerHTML = '<div class="kart hata"><b>Veri alınamadı.</b>'
       + '<div class="not">'+kacar(err.message)+'</div></div>';
