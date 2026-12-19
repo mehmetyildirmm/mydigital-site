@@ -210,8 +210,9 @@ main{padding:12px}
 </style></head><body>
 <header><h1>ALTUNBAŞ AI OFFICE</h1><div class="alt" id="kim">kimlik doğrulanıyor…</div></header>
 <main>
-<div class="salt"><b>Salt okunur.</b> Bu uygulama yalnızca okur. Görev verme, onaylama,
-fiyat ve stok değişikliği buradan YAPILAMAZ — ayrı yetkilendirmeyle gelecek.</div>
+<div class="salt" id="yetkiNotu"><b>Bu sürüm yalnızca okur.</b>
+Görev verme, onaylama, fiyat ve stok değişikliği bu ekranda HENÜZ UYGULANMADI.
+Bu bir rol kısıtı değildir; yetkileriniz aşağıda görünür.</div>
 <div id="icerik" class="yukleniyor">Veri alınıyor…</div>
 </main>
 <script>
@@ -224,7 +225,13 @@ function rozet(d){ return d==="ok"||d===true ? '<span class="rozet iyi">iyi</spa
   : '<span class="rozet kotu">sorun</span>'; }
 async function yukle(){
   try{
-    const y = await fetch("./veri", {credentials:"include", cache:"no-store"});
+    /* 19.12.2026 DUZELTME: burasi "./veri" idi. Sayfa /uygulama adresinde
+       (sonda egik cizgi YOK) acildiginda "./veri" -> "/veri" olarak cozuluyor,
+       yani Access kapsamindaki /uygulama/ yolunun DISINA cikiyordu. /veri
+       uygulama yonlendiricisine hic ulasmiyor, MCP jeton kapisina dusuyor ve
+       401 donuyordu; arayuz de bunu "Oturum dogrulanamadi" diye gosteriyordu.
+       Giris BASARILI oldugu halde panel acilmiyordu. MUTLAK yol kullaniyoruz. */
+    const y = await fetch("/uygulama/veri", {credentials:"include", cache:"no-store"});
     if(y.status === 401 || y.status === 403){
       $("#icerik").className = "kart hata";
       $("#icerik").innerHTML = "<b>Oturum doğrulanamadı.</b><div class=not>" +
@@ -240,7 +247,25 @@ async function yukle(){
     }
     if(!y.ok) throw new Error("HTTP " + y.status);
     const v = await y.json();
-    $("#kim").textContent = v.kullanici ? (v.kullanici + " · salt okunur") : "salt okunur";
+    $("#kim").textContent = v.kullanici || "oturum açık";
+    /* 19.12.2026: Ekran "salt okunur" yazıyordu ve bu bir ROL kısıtı sanılıyordu.
+       Gerçek rolü ve yetkileri profil ucundan okuyup gösteriyoruz ki arayüzün
+       sınırı ile rolün sınırı karışmasın. */
+    fetch("/uygulama/profil", {credentials:"include", cache:"no-store"})
+      .then(p => p.ok ? p.json() : null)
+      .then(p => {
+        if(!p || !p.girisVar) return;
+        const yet = Array.isArray(p.yetkiler) ? p.yetkiler : [];
+        const ad = p.unvan || p.ad || "";
+        if(ad) $("#kim").textContent = (v.kullanici || "oturum açık") + " · " + ad;
+        if(yet.length){
+          $("#yetkiNotu").innerHTML =
+            "<b>Bu sürüm yalnızca okur.</b> Görev verme ve onaylama bu ekranda " +
+            "HENÜZ UYGULANMADI — rol kısıtı değildir." +
+            "<div class=not>Rolünüzün yetkileri: " + yet.join(" · ") + "</div>";
+        }
+      })
+      .catch(()=>{});
     const b = v.bugun || {}, s = v.sistem || {};
     $("#icerik").className = "";
     $("#icerik").innerHTML =
@@ -287,7 +312,9 @@ const PWA_MANIFEST = JSON.stringify({
 
 /* Service worker: YALNIZCA kabuk. Veri ucu ASLA önbelleğe alınmaz. */
 const PWA_SW = `const SURUM="altunbas-mobil-v1";
-const KABUK=["./","./manifest.webmanifest","./simge-180.png","./simge-192.png"];
+/* Kabuk yollari da MUTLAK: "./" /uygulama adresinde site KOKUNU onbellege
+   aliyordu, uygulamayi degil. */
+const KABUK=["/uygulama/","/uygulama/manifest.webmanifest","/uygulama/simge-180.png","/uygulama/simge-192.png"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(SURUM)
   .then(k=>Promise.all(KABUK.map(u=>k.add(u).catch(()=>{})))).then(()=>self.skipWaiting()))});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys()
@@ -296,11 +323,11 @@ self.addEventListener("fetch",e=>{
   const u=new URL(e.request.url);
   /* /veri ASLA onbellege alinmaz: sirket verisi tarayici onbelleginde durmaz.
      Cevrimdisiyken istek basarisiz olur ve uygulama "veri alinamadi" der. */
-  if(e.request.method!=="GET"||u.pathname.endsWith("/veri")) return;
+  if(e.request.method!=="GET"||u.pathname==="/uygulama/veri"||u.pathname.endsWith("/profil")) return;
   e.respondWith(fetch(e.request).then(y=>{
     if(y&&y.ok&&y.type==="basic"){const k=y.clone();caches.open(SURUM).then(c=>c.put(e.request,k)).catch(()=>{})}
     return y;
-  }).catch(()=>caches.match(e.request).then(v=>v||caches.match("./"))));
+  }).catch(()=>caches.match(e.request).then(v=>v||caches.match("/uygulama/"))));
 });`;
 
 /* ---------------------------------------------------------------- *
