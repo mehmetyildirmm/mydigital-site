@@ -28,6 +28,7 @@ export const HB_IZINLI_SUNUCULAR = new Set([
      YALNIZCA GET. Yeniden gerekirse Mehmet Bey'in yeni onayiyla acilir. */
   "listing-external-sit.hepsiburada.com",
   "mpop-sit.hepsiburada.com",
+  "api-asktoseller-merchant-sit.hepsiburada.com",
 ]);
 
 /* ---- CANLI ORTAM (19.12.2026, Hepsiburada destek onayi) ----
@@ -38,6 +39,7 @@ export const HB_CANLI_SUNUCULAR = new Set([
   "oms-external.hepsiburada.com",
   "listing-external.hepsiburada.com",
   "mpop.hepsiburada.com",
+  "api-asktoseller-merchant.hepsiburada.com",
 ]);
 
 export const HB_CANLI_OMS = "https://oms-external.hepsiburada.com";
@@ -59,6 +61,14 @@ export const HB_AILE_OMS = new Set([
 export const HB_AILE_LISTING = new Set([
   "listing-external.hepsiburada.com", "listing-external-sit.hepsiburada.com",
 ]);
+/* Satıcıya Sor (müşteri soruları) kendi alan adında çalışır. Mehmet Bey
+   19.12.2026'da YALNIZCA salt okunur sorguya onay verdi: "Müşteriye otomatik
+   cevap gönderme." Bu yüzden soru YANITLAMA ucu yazılmadı; yazılmayacak. */
+export const HB_AILE_SORU = new Set([
+  "api-asktoseller-merchant.hepsiburada.com",
+  "api-asktoseller-merchant-sit.hepsiburada.com",
+]);
+
 export const HB_AILE_MPOP = new Set([
   "mpop.hepsiburada.com", "mpop-sit.hepsiburada.com",
 ]);
@@ -114,6 +124,17 @@ export const HB_IZINLI_UCLAR = [
     yontem: "GET",
     aile: HB_AILE_OMS,
     kalip: /^\/claims\/merchantid\/[A-Za-z0-9-]{1,64}\/status\/(NewRequest|AwaitingAction|InDispute|Accepted|Rejected|Refunded|Cancelled)$/i,
+    parametreler: { offset: "sayi", limit: "sayi" },
+  },
+  /* ---- FATURA TAKIBI — 19.12.2026 ----
+     Yolu Mehmet Bey resmi dokumandan verdi (Eylul 2025 degisiklik kaydi):
+     GET /packages/merchantid/{merchantId}/missing-invoice
+     Faturasi YUKLENMEMIS teslimatlari listeler. Fatura YUKLEME ucu YOKTUR. */
+  {
+    ad: "faturasiz-paketler",
+    yontem: "GET",
+    aile: HB_AILE_OMS,
+    kalip: /^\/packages\/merchantid\/[A-Za-z0-9-]{1,64}\/missing-invoice$/i,
     parametreler: { offset: "sayi", limit: "sayi" },
   },
   {
@@ -494,7 +515,15 @@ export async function hbCanliGet(env, url, bicim = "magaza-id") {
   const sure = Date.now() - t0;
   let govde = null;
   try { govde = await cevap.json(); } catch { govde = null; }
-  return { durum: cevap.status, sureMs: sure, govde, bicim };
+  /* 429 = dakikalik istek siniri asildi. Resmi dokuman: bir merchant icin
+     dakikada ortalama 240 istek. TEKRAR DENEMEYIZ; cagirana bildiririz ki
+     ard arda istek yigip limiti daha da asmayalim. */
+  const sinirAsildi = cevap.status === 429;
+  return {
+    durum: cevap.status, sureMs: sure, govde, veri: govde, bicim, sinirAsildi,
+    basarili: cevap.status >= 200 && cevap.status < 300,
+    yenidenDene: sinirAsildi ? Number(cevap.headers.get("retry-after")) || 60 : null,
+  };
 }
 
 /**
@@ -621,8 +650,24 @@ export async function hbCanliIadeler(env, args = {}) {
     yol += `/status/${d}`;
   }
   const url = `${HB_CANLI_OMS}${yol}?offset=${offset}&limit=${limit}`;
-  const r = await hbCanliGet(env, url);
-  if (r.hata) return { hata: r.hata, durum: r.durum ?? null };
+  let r;
+  try {
+    r = await hbCanliGet(env, url);
+  } catch (e) {
+    /* Kapi reddi veya ag hatasi FIRLATIR. Yutmuyoruz; cagirana bildiriyoruz. */
+    return { hata: String(e && e.message || e), httpDurum: null, veri: null };
+  }
+  if (r.sinirAsildi) {
+    return { hata: "Hepsiburada dakikalik istek siniri asildi (HTTP 429)",
+             httpDurum: 429, yenidenDeneSaniye: r.yenidenDene, veri: null,
+             not: "Tekrar denenmedi. Dakikada ortalama 240 istek siniri vardir." };
+  }
+  if (!r.basarili) {
+    return { hata: `Hepsiburada HTTP ${r.durum}`, httpDurum: r.durum, veri: null,
+             not: r.durum === 403 ? "Entegratore bu servis icin yetki verilmemis olabilir."
+                : r.durum === 404 ? "Uc bu magaza icin yok."
+                : r.durum === 401 ? "Kimlik kabul edilmedi." : null };
+  }
   return {
     kaynak: "Hepsiburada CANLI /claims (salt okunur)",
     httpDurum: r.durum, sureMs: r.sureMs,
@@ -646,8 +691,24 @@ export async function hbCanliSiparisler(env, args = {}) {
   const tarih = /^\d{4}-\d{2}-\d{2}/;
   if (args.baslangic && tarih.test(args.baslangic)) url += `&beginDate=${args.baslangic}`;
   if (args.bitis && tarih.test(args.bitis)) url += `&endDate=${args.bitis}`;
-  const r = await hbCanliGet(env, url);
-  if (r.hata) return { hata: r.hata, durum: r.durum ?? null };
+  let r;
+  try {
+    r = await hbCanliGet(env, url);
+  } catch (e) {
+    /* Kapi reddi veya ag hatasi FIRLATIR. Yutmuyoruz; cagirana bildiriyoruz. */
+    return { hata: String(e && e.message || e), httpDurum: null, veri: null };
+  }
+  if (r.sinirAsildi) {
+    return { hata: "Hepsiburada dakikalik istek siniri asildi (HTTP 429)",
+             httpDurum: 429, yenidenDeneSaniye: r.yenidenDene, veri: null,
+             not: "Tekrar denenmedi. Dakikada ortalama 240 istek siniri vardir." };
+  }
+  if (!r.basarili) {
+    return { hata: `Hepsiburada HTTP ${r.durum}`, httpDurum: r.durum, veri: null,
+             not: r.durum === 403 ? "Entegratore bu servis icin yetki verilmemis olabilir."
+                : r.durum === 404 ? "Uc bu magaza icin yok."
+                : r.durum === 401 ? "Kimlik kabul edilmedi." : null };
+  }
   return {
     kaynak: "Hepsiburada CANLI /orders (salt okunur)",
     httpDurum: r.durum, sureMs: r.sureMs,
@@ -667,8 +728,24 @@ export async function hbCanliListeler(env, args = {}) {
   const limit = hbSayi(args.limit, 50, 200);
   const offset = hbSayi(args.offset, 0, 100000);
   const url = `${HB_CANLI_LISTING}/listings/merchantid/${mid}?offset=${offset}&limit=${limit}`;
-  const r = await hbCanliGet(env, url);
-  if (r.hata) return { hata: r.hata, durum: r.durum ?? null };
+  let r;
+  try {
+    r = await hbCanliGet(env, url);
+  } catch (e) {
+    /* Kapi reddi veya ag hatasi FIRLATIR. Yutmuyoruz; cagirana bildiriyoruz. */
+    return { hata: String(e && e.message || e), httpDurum: null, veri: null };
+  }
+  if (r.sinirAsildi) {
+    return { hata: "Hepsiburada dakikalik istek siniri asildi (HTTP 429)",
+             httpDurum: 429, yenidenDeneSaniye: r.yenidenDene, veri: null,
+             not: "Tekrar denenmedi. Dakikada ortalama 240 istek siniri vardir." };
+  }
+  if (!r.basarili) {
+    return { hata: `Hepsiburada HTTP ${r.durum}`, httpDurum: r.durum, veri: null,
+             not: r.durum === 403 ? "Entegratore bu servis icin yetki verilmemis olabilir."
+                : r.durum === 404 ? "Uc bu magaza icin yok."
+                : r.durum === 401 ? "Kimlik kabul edilmedi." : null };
+  }
   return {
     kaynak: "Hepsiburada CANLI /listings (salt okunur)",
     httpDurum: r.durum, sureMs: r.sureMs,
