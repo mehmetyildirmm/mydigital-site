@@ -30,6 +30,20 @@ export const HB_IZINLI_SUNUCULAR = new Set([
   "mpop-sit.hepsiburada.com",
 ]);
 
+/* ---- CANLI ORTAM (19.12.2026, Hepsiburada destek onayi) ----
+   SIT sunuculari YUKARIDA AYNEN DURUYOR; silinmedi, degistirilmedi.
+   Canli sunucular da YALNIZCA GET icindir: HB_IZINLI_UCLAR tamami GET'tir
+   ve hbKapiDenetle her istekte yontemi denetler. POST/PUT/PATCH/DELETE YOK. */
+export const HB_CANLI_SUNUCULAR = new Set([
+  "oms-external.hepsiburada.com",
+  "listing-external.hepsiburada.com",
+  "mpop.hepsiburada.com",
+]);
+
+export const HB_CANLI_OMS = "https://oms-external.hepsiburada.com";
+export const HB_CANLI_LISTING = "https://listing-external.hepsiburada.com";
+export const HB_CANLI_MPOP = "https://mpop.hepsiburada.com";
+
 export const HB_OMS = "https://oms-external-sit.hepsiburada.com";
 export const HB_STUB = "https://oms-stub-external-sit.hepsiburada.com";
 export const HB_LISTING = "https://listing-external-sit.hepsiburada.com";
@@ -93,8 +107,8 @@ export function hbKapiDenetle(url, yontem) {
   let u;
   try { u = new URL(url); } catch { return { hata: "adres çözümlenemedi" }; }
   if (u.protocol !== "https:") return { hata: "yalnızca https" };
-  if (!HB_IZINLI_SUNUCULAR.has(u.hostname)) {
-    return { hata: `sunucu izinli değil (yalnızca SIT): ${u.hostname}` };
+  if (!HB_IZINLI_SUNUCULAR.has(u.hostname) && !HB_CANLI_SUNUCULAR.has(u.hostname)) {
+    return { hata: `sunucu izinli değil: ${u.hostname}` };
   }
   const uc = HB_IZINLI_UCLAR.find((x) => x.yontem === yontem && x.kalip.test(u.pathname));
   if (!uc) return { hata: `izin verilmeyen uç nokta: ${yontem} ${u.pathname}` };
@@ -380,5 +394,136 @@ export async function hbTestSiparisiOlustur(env, { govde, onay } = {}) {
     ham: veri ? null : ham.slice(0, 1000),
     ortam: "SIT STUB — canli magaza verisi DEGILDIR",
     not: "Bu bir TEST siparisidir. Canli magazada hicbir degisiklik yapilmadi.",
+  };
+}
+
+
+/* ==========================================================================
+   CANLI ORTAM — SALT OKUNUR
+   Mehmet Bey 19.12.2026: canli erisim acildi, entegrator
+   altunbasbeyazesyamobilya_dev satici panelinde tanimlandi.
+   Secret'lar: HB_LIVE_AGENT, HB_LIVE_MERCHANT (Magaza ID), HB_LIVE_PASS.
+   HB_SIT_* Secret'lari KORUNUR, bu blok onlara dokunmaz.
+
+   KIMLIK BELIRSIZLIGI: Hepsiburada'nin Basic kullanici adi olarak
+   Magaza ID mi yoksa entegrator adi mi istedigi ucuncu taraf kaynaklarda
+   celiskili. TAHMIN ETMIYORUZ: iki bicim sirayla denenir ve HANGISININ
+   calistigi raporlanir. Deneme sayisi ikiyle sinirlidir.
+   ========================================================================== */
+
+export function hbCanliYapilandirildi(env) {
+  return !!(env.HB_LIVE_AGENT && env.HB_LIVE_MERCHANT && env.HB_LIVE_PASS);
+}
+
+export function hbCanliEksikSecretlar(env) {
+  return ["HB_LIVE_AGENT", "HB_LIVE_MERCHANT", "HB_LIVE_PASS"].filter((a) => !env[a]);
+}
+
+/** Kimlik bicimleri. Deger ASLA doner veya loglanmaz. */
+export const HB_CANLI_KIMLIK_BICIMLERI = [
+  { ad: "magaza-id", aciklama: "Basic kullanici adi = Magaza ID" },
+  { ad: "entegrator", aciklama: "Basic kullanici adi = entegrator adi" },
+];
+
+function hbCanliBasliklar(env, bicim) {
+  const kullanici = bicim === "entegrator" ? env.HB_LIVE_AGENT : env.HB_LIVE_MERCHANT;
+  return {
+    Authorization: `Basic ${btoa(`${kullanici}:${env.HB_LIVE_PASS}`)}`,
+    "User-Agent": env.HB_LIVE_AGENT,
+    Accept: "application/json",
+  };
+}
+
+/** Canli GET. Kapi denetiminden gecer; yalnizca GET yapar. */
+export async function hbCanliGet(env, url, bicim = "magaza-id") {
+  if (!hbCanliYapilandirildi(env)) {
+    throw new Error("canli ortam yapilandirilmadi: " + hbCanliEksikSecretlar(env).join(", "));
+  }
+  // Kapi denetimi bir NESNE doner; hata alani doluysa istek HIC yapilmaz.
+  const kapi = hbKapiDenetle(url, "GET");
+  if (kapi && kapi.hata) throw new Error("kapi reddetti: " + kapi.hata);
+  const u = new URL(url);
+  if (!HB_CANLI_SUNUCULAR.has(u.hostname)) throw new Error("canli sunucu beyaz listede degil");
+
+  const t0 = Date.now();
+  const cevap = await fetch(url, { method: "GET", headers: hbCanliBasliklar(env, bicim) });
+  const sure = Date.now() - t0;
+  let govde = null;
+  try { govde = await cevap.json(); } catch { govde = null; }
+  return { durum: cevap.status, sureMs: sure, govde, bicim };
+}
+
+/**
+ * Canli baglanti testi. Iki kimlik bicimini SIRAYLA dener, ilk 200'de durur.
+ * Hicbir Secret degeri donmez. 403 = entegrator yetkisi henuz aktif degil.
+ */
+export async function hbCanliBaglantiTesti(env) {
+  if (!hbCanliYapilandirildi(env)) {
+    return {
+      yapilandirildi: false,
+      eksikSecretlar: hbCanliEksikSecretlar(env),
+      not: "Canli Secret'lar eksik. HB_SIT ortami etkilenmedi.",
+    };
+  }
+  const mid = env.HB_LIVE_MERCHANT;
+  const testler = [
+    { ad: "siparisler", url: `${HB_CANLI_OMS}/orders/merchantid/${mid}?limit=1&offset=0`,
+      aciklama: "GET /orders/merchantid/{id}" },
+    { ad: "listeler", url: `${HB_CANLI_LISTING}/listings/merchantid/${mid}?limit=1&offset=0`,
+      aciklama: "GET /listings/merchantid/{id}" },
+  ];
+
+  let calisanBicim = null;
+  const denemeler = [];
+  for (const bicim of HB_CANLI_KIMLIK_BICIMLERI) {
+    let sonuc;
+    try {
+      sonuc = await hbCanliGet(env, testler[0].url, bicim.ad);
+    } catch (e) {
+      denemeler.push({ bicim: bicim.ad, durum: null, hata: hbMaskele(String(e.message), mid) });
+      continue;
+    }
+    denemeler.push({ bicim: bicim.ad, durum: sonuc.durum, aciklama: bicim.aciklama });
+    if (sonuc.durum === 200) { calisanBicim = bicim.ad; break; }
+    // 403 = kimlik dogru olabilir ama yetki aktif degil: ikinci bicimi denemeye gerek yok
+    if (sonuc.durum === 403) { calisanBicim = null; break; }
+  }
+
+  const sonuclar = [];
+  if (calisanBicim) {
+    for (const t of testler) {
+      try {
+        const r = await hbCanliGet(env, t.url, calisanBicim);
+        sonuclar.push({
+          ad: t.ad, aciklama: t.aciklama, durum: r.durum, sureMs: r.sureMs,
+          sonuc: r.durum === 200 ? "BASARILI" : "BASARISIZ",
+          kayitSayisi: r.govde && Array.isArray(r.govde.items) ? r.govde.items.length
+            : (r.govde && typeof r.govde.totalCount === "number" ? r.govde.totalCount : null),
+        });
+      } catch (e) {
+        sonuclar.push({ ad: t.ad, durum: null, sonuc: "BASARISIZ",
+          hata: hbMaskele(String(e.message), mid) });
+      }
+    }
+  }
+
+  const durumlar = denemeler.map((x) => x.durum).filter((x) => x !== null);
+  return {
+    yapilandirildi: true,
+    ortam: "CANLI — gercek magaza verisi",
+    sunucular: [...HB_CANLI_SUNUCULAR],
+    kimlikBicimi: calisanBicim,
+    denemeler,
+    testler: sonuclar,
+    yetkiAktifMi: calisanBicim ? true : (durumlar.includes(403) ? false : null),
+    sonuc: calisanBicim
+      ? `Canli baglanti KURULDU (kimlik bicimi: ${calisanBicim}).`
+      : durumlar.includes(403)
+        ? "403 — entegrator yetkisi satici panelinde henuz AKTIF DEGIL. Beklemede durumundan Onaylandi'ya gecmesi gerekir. Tekrar denemeye gerek yok."
+        : durumlar.includes(401)
+          ? "401 — kimlik bilgileri kabul edilmedi. Her iki Basic bicimi de reddedildi."
+          : "Canli baglanti kurulamadi.",
+    not: "SALT OKUNUR. Hicbir siparis, urun, fiyat veya stok degistirilmedi. "
+       + "POST/PUT/PATCH/DELETE yapilmadi. Secret degerleri bu yanitta YOKTUR.",
   };
 }

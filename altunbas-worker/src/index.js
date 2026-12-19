@@ -21,7 +21,7 @@ import { ARALIKLAR, sirasiGelenler, ONEM, bildirimGonderilsinMi, buyboxDegerlend
 import { medyaListe, medyaBilgi, medyaOku, medyaOzet, medyaButunluk, medyaAnahtarDenetle,
          MedyaRed, MEDYA_IZINLI_ONEKLER, medyaIndir } from "./medya.js";
 import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
-         hbKategoriler, hbYapilandirildi, hbEksikSecretlar, hbTestSiparisiOlustur } from "./hepsiburada.js";
+         hbKategoriler, hbYapilandirildi, hbEksikSecretlar, hbTestSiparisiOlustur, hbCanliBaglantiTesti, hbCanliYapilandirildi, hbCanliEksikSecretlar } from "./hepsiburada.js";
 import { uygulamaIstegi } from "./uygulama.js";
 import { uretimIstegi, uretimOtoDenetim, uretimBiletUret } from "./uretim.js";
 
@@ -1610,6 +1610,8 @@ const ARACLAR = [
     inputSchema: { type: "object", properties: {} } },
   { name: "tablo_analiz", description: "SATIN ALMA ANALIZI: stok (varyant bazinda), buybox ve satis hizi tek tabloda birlestirilir. Urunler A/C/D/E gruplarina ve 1-5 oncelik seviyelerine ayrilir, her kararin gerekcesi yazilir. Elde olmayan veriler (alis maliyeti, kargo, yorum, Akakce, Hepsiburada canli) BOS birakilir ve eksikNedenleri alaninda neden eksik olduklari acikca yazilir. Satir listesi dilim parametresiyle parca parca alinir. satirsiz=true yalnizca ozeti doner.",
     inputSchema: { type: "object", properties: { satisGun: { type: "number" }, dilim: { type: "number" }, dilimBoyu: { type: "number" }, satirsiz: { type: "boolean" } } } },
+  { name: "hb_canli_test", description: "Hepsiburada CANLI ortam baglanti testi (SALT OKUNUR). Iki Basic kimlik bicimini sirayla dener ve hangisinin calistigini raporlar. 403 donerse entegrator yetkisi henuz aktif degildir. Hicbir Secret degeri donmez. POST/PUT/PATCH/DELETE YAPILMAZ.",
+    inputSchema: { type: "object", properties: {} } },
   { name: "hb_sit_test", description: "Hepsiburada SIT (TEST ortami) baglanti ve kimlik dogrulama testi. Basic Auth + User-Agent ile siparis, listeleme ve kategori servislerini tek tek dener, HTTP kodlarini raporlar. SALT OKUNUR. Kimlik bilgisi DONDURMEZ. Canli ortam degildir.",
     inputSchema: { type: "object", properties: {} } },
   { name: "hb_sit_siparisler", description: "Hepsiburada SIT TEST siparislerini okur. Gercek magaza siparisi DEGILDIR, test ortami verisidir.",
@@ -1664,6 +1666,7 @@ async function aracCalistir(env, ad, args = {}) {
     case "tablo_buybox": return tabloBuybox(env, args);
     case "sistem_durumu": return saglik(env);
     case "tablo_analiz": return tabloAnaliz(env, args);
+    case "hb_canli_test": return hbCanliBaglantiTesti(env);
     case "hb_sit_test": return hbBaglantiTesti(env);
     case "hb_sit_siparisler": return hbSiparisler(env, args);
     case "hb_sit_siparis_detay": return hbSiparisDetay(env, args);
