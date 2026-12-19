@@ -22,10 +22,10 @@ import { medyaListe, medyaBilgi, medyaOku, medyaOzet, medyaButunluk, medyaAnahta
          MedyaRed, MEDYA_IZINLI_ONEKLER, medyaIndir } from "./medya.js";
 import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
          hbKategoriler, hbYapilandirildi, hbEksikSecretlar, hbTestSiparisiOlustur, hbCanliBaglantiTesti, hbCanliYapilandirildi, hbCanliEksikSecretlar,
-  hbCanliIadeler, hbCanliSiparisler, hbCanliListeler,,
+  hbCanliIadeler, hbCanliSiparisler, hbCanliListeler,
   hbCanliBuybox, hbCanliSorular,
 } from "./hepsiburada.js";
-import { uygulamaIstegi, accessTakimAlani} from "./uygulama.js";
+import { uygulamaIstegi, accessTakimAlani } from "./uygulama.js";
 import { uretimIstegi, uretimOtoDenetim, uretimBiletUret } from "./uretim.js";
 
 const TY_BASE = "https://api.trendyol.com/integration";
