@@ -1639,8 +1639,12 @@ const ARACLAR = [
     inputSchema: { type: "object", properties: {} } },
   { name: "medya_liste", description: "Medya kutuphanesindeki nesneleri sayfa sayfa listeler. onek ile daralt (urun-fotograflari/, kurumsal/logolar/, raporlar/ ...). devam true ise imlec ile sonraki sayfaya gec. SALT OKUNUR.",
     inputSchema: { type: "object", properties: { onek: { type: "string" }, adet: { type: "number" }, imlec: { type: "string" } } } },
-  { name: "medya_indir", description: "Kurumsal marka varligini (logo, tasarim referansi) indirir; govde base64 doner. SALT OKUNUR. YALNIZCA kurumsal/logolar/ ve kurumsal/tasarim-referanslari/ oneklerine aciktir; urun fotograflari bu uctan INDIRILEMEZ. Yol, boyut, gercek dosya turu ve SHA-256 denetimi uygulanir.",
-    inputSchema: { type: "object", properties: { anahtar: { type: "string", description: "Nesne anahtari, ornegin kurumsal/logolar/altunbas.png" } }, required: ["anahtar"] } },
+  { name: "medya_indir", description: "Kurumsal marka varligini (logo, tasarim referansi) PARCA PARCA indirir; govde base64 doner. Arac cikti tavani nedeniyle tek cagrida en fazla 64 KiB ham veri gelir: sonrakiBaslangic null olana dek cagriyi o degerle tekrarlayin, parcalari birlestirin ve sha256 ile dogrulayin. SALT OKUNUR. YALNIZCA kurumsal/logolar/ ve kurumsal/tasarim-referanslari/ oneklerine aciktir; urun fotograflari bu uctan INDIRILEMEZ. Yol, boyut, gercek dosya turu ve SHA-256 denetimi uygulanir.",
+    inputSchema: { type: "object", properties: {
+      anahtar: { type: "string", description: "Nesne anahtari, ornegin kurumsal/logolar/altunbas.png" },
+      baslangic: { type: "number", description: "Parcanin baslangic bayti. Ilk cagri icin 0 veya bos birakin." },
+      uzunluk: { type: "number", description: "Istenen bayt sayisi. En fazla 65536; bos birakilirsa 65536." }
+    }, required: ["anahtar"] } },
   { name: "medya_bilgi", description: "Tek bir medya nesnesinin ust bilgisi: boyut, yuklenme zamani, etag, tip. Govde indirmez. SALT OKUNUR.",
     inputSchema: { type: "object", properties: { anahtar: { type: "string" } }, required: ["anahtar"] } },
 
@@ -1671,7 +1675,7 @@ async function aracCalistir(env, ad, args = {}) {
     case "uretim_denetim": return uretimOtoDenetim(env);
     case "medya_ozet": return medyaOzet(env);
     case "medya_liste": return medyaListe(env, args);
-    case "medya_indir": return medyaIndir(env, args.anahtar);
+    case "medya_indir": return medyaIndir(env, args.anahtar, args.baslangic, args.uzunluk);
     case "medya_bilgi": return medyaBilgi(env, args.anahtar);
     default: return { hata: `bilinmeyen araç: ${ad}` };
   }

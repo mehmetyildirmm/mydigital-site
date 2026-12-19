@@ -238,7 +238,13 @@ const INDIRME_TIPLERI = {
  * Marka varlığını indirir. Dönen gövde base64'tür.
  * Her adımda reddedebilir; reddedilen istekte HİÇBİR veri dönmez.
  */
-export async function medyaIndir(env, anahtar) {
+/** Tek çağrıda dönecek EN FAZLA ham bayt.
+ *  MCP araç çıktısı ~180.000 karakterde kesilir; base64 ham boyutu 4/3 büyütür.
+ *  64 KiB ham = ~87.400 karakter base64 — tavanın güvenli altında kalır.
+ *  2,28 MB'lık logo bu yüzden TEK ÇAĞRIDA inemez; parça parça okunur. */
+export const INDIRME_PARCA_BAYT = 64 * 1024;
+
+export async function medyaIndir(env, anahtar, baslangic = 0, uzunluk = null) {
   if (!env.MEDYA) throw new MedyaRed("medya kovası bağlı değil");
 
   // 1) Mevcut yol denetiminden geç (uzunluk, .., //, gizli dosya, uzantı...)
@@ -263,7 +269,7 @@ export async function medyaIndir(env, anahtar) {
     throw new MedyaRed(`dosya ${INDIRME_AZAMI_BAYT} baytı aşıyor (${ust.size})`);
   }
 
-  // 4) Gövdeyi oku (SALT OKUMA)
+  // 4) Gövdeyi oku (SALT OKUMA). Tamamı türü ve özeti doğrulamak için gerekir.
   const nesne = await env.MEDYA.get(anahtar);
   if (!nesne) throw new MedyaRed("nesne okunamadı");
   const baytlar = new Uint8Array(await nesne.arrayBuffer());
@@ -271,6 +277,15 @@ export async function medyaIndir(env, anahtar) {
   if (baytlar.length > INDIRME_AZAMI_BAYT) {
     throw new MedyaRed(`dosya ${INDIRME_AZAMI_BAYT} baytı aşıyor`);
   }
+
+  // 4b) PARÇA SINIRLARI — araç çıktı tavanını aşmamak için
+  const bas = Number.isFinite(Number(baslangic)) ? Math.max(0, Math.floor(Number(baslangic))) : 0;
+  if (bas > baytlar.length) throw new MedyaRed("başlangıç dosya boyutunu aşıyor");
+  const istenen = uzunluk === null || uzunluk === undefined
+    ? INDIRME_PARCA_BAYT
+    : Math.max(1, Math.floor(Number(uzunluk)));
+  const alinan = Math.min(istenen, INDIRME_PARCA_BAYT, baytlar.length - bas);
+  const dilim = baytlar.subarray(bas, bas + alinan);
 
   // 5) GERÇEK dosya türü denetimi: uzantı yalan söyleyebilir
   const imzalar = INDIRME_IMZALARI[uz];
@@ -290,20 +305,29 @@ export async function medyaIndir(env, anahtar) {
   const ozet = [...new Uint8Array(ham)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
   let b64 = "";
-  const parca = 0x8000;
-  for (let i = 0; i < baytlar.length; i += parca) {
-    b64 += String.fromCharCode(...baytlar.subarray(i, i + parca));
+  const adim = 0x8000;
+  for (let i = 0; i < dilim.length; i += adim) {
+    b64 += String.fromCharCode(...dilim.subarray(i, i + adim));
   }
 
+  const sonrakiBaslangic = bas + alinan;
   return {
     anahtar,
-    bayt: baytlar.length,
+    toplamBayt: baytlar.length,
+    parcaBaslangic: bas,
+    parcaBayt: alinan,
+    sonrakiBaslangic: sonrakiBaslangic < baytlar.length ? sonrakiBaslangic : null,
+    tamamlandi: sonrakiBaslangic >= baytlar.length,
+    parcaSayisi: Math.ceil(baytlar.length / INDIRME_PARCA_BAYT),
+    bayt: alinan,
     tip: INDIRME_TIPLERI[uz],
     sha256: ozet,
     etag: nesne.httpEtag || null,
     yuklenme: nesne.uploaded ? new Date(nesne.uploaded).toISOString() : null,
     govdeBase64: btoa(b64),
     not: "SALT OKUNUR. Dosya değiştirilmedi. Yalnızca marka varlığı önekleri açıktır; "
-       + "ürün fotoğrafları bu uçtan indirilemez.",
+       + "ürün fotoğrafları bu uçtan indirilemez. sha256 alanı DOSYANIN TAMAMINA aittir: "
+       + "parçaları birleştirdikten sonra bu değerle doğrulayın. sonrakiBaslangic null "
+       + "olana kadar çağrıyı o değerle tekrarlayın.",
   };
 }
