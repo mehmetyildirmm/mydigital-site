@@ -49,38 +49,77 @@ export const HB_STUB = "https://oms-stub-external-sit.hepsiburada.com";
 export const HB_LISTING = "https://listing-external-sit.hepsiburada.com";
 export const HB_MPOP = "https://mpop-sit.hepsiburada.com";
 
+/* ---- UC -> SUNUCU AILESI (19.12.2026) ----
+   Her uc YALNIZCA kendi sunucu ailesinde calisir. Iade yolu listing
+   sunucusunda, liste yolu OMS sunucusunda GECMEZ. Kapi bunu zorlar, boylece
+   yanlis yazilmis bir adres Hepsiburada'ya hic gitmeden bizde durur. */
+export const HB_AILE_OMS = new Set([
+  "oms-external.hepsiburada.com", "oms-external-sit.hepsiburada.com",
+]);
+export const HB_AILE_LISTING = new Set([
+  "listing-external.hepsiburada.com", "listing-external-sit.hepsiburada.com",
+]);
+export const HB_AILE_MPOP = new Set([
+  "mpop.hepsiburada.com", "mpop-sit.hepsiburada.com",
+]);
+
 /* Beyaz liste: varsayılan reddet. Her uç nokta GET'tir. */
 export const HB_IZINLI_UCLAR = [
   {
     ad: "siparisler",
     yontem: "GET",
+    aile: HB_AILE_OMS,
     kalip: /^\/orders\/merchantid\/[A-Za-z0-9-]{1,64}$/,
     parametreler: { offset: "sayi", limit: "sayi", beginDate: "tarih", endDate: "tarih", status: "metin" },
   },
   {
     ad: "siparis-detay",
     yontem: "GET",
+    aile: HB_AILE_OMS,
     kalip: /^\/orders\/merchantid\/[A-Za-z0-9-]{1,64}\/ordernumber\/[A-Za-z0-9-]{1,64}$/,
     parametreler: {},
   },
   {
     ad: "listeler",
     yontem: "GET",
+    aile: HB_AILE_LISTING,
     kalip: /^\/listings\/merchantid\/[A-Za-z0-9-]{1,64}$/,
     parametreler: { offset: "sayi", limit: "sayi" },
   },
   {
     ad: "liste-sku",
     yontem: "GET",
+    aile: HB_AILE_LISTING,
     kalip: /^\/listings\/merchantid\/[A-Za-z0-9-]{1,64}\/sku\/[A-Za-z0-9._-]{1,64}$/,
     parametreler: {},
   },
   /* TEK YAZMA UCU (test-siparisi-olustur) 18.12.2026 21:20'de KALDIRILDI.
      Gorev tamamlandi: SIT stub'a tek test siparisi gonderildi, GET ile
      dogrulandi. Uc acik birakilmaz. Kod asagida duruyor ama kapi gecirmez. */
+  /* ---- IADE / TALEP (CLAIMS) — 19.12.2026, SALT OKUNUR ----
+     Kaynak: developers.hepsiburada.com siparis entegrasyonu, "Talep Detaylarini
+     Listeleme". Ikisi de GET. Statuler: NewRequest, AwaitingAction, InDispute,
+     Accepted, Rejected, Refunded, Cancelled.
+     Talebe YANIT VERME ucu (ACCEPT/REJECT) BILEREK EKLENMEDI: musteriye karsi
+     islem yapar ve Mehmet Bey'in onayi olmadan calistirilamaz. */
+  {
+    ad: "iadeler",
+    yontem: "GET",
+    aile: HB_AILE_OMS,
+    kalip: /^\/claims\/merchantid\/[A-Za-z0-9-]{1,64}$/i,
+    parametreler: { offset: "sayi", limit: "sayi" },
+  },
+  {
+    ad: "iadeler-durum",
+    yontem: "GET",
+    aile: HB_AILE_OMS,
+    kalip: /^\/claims\/merchantid\/[A-Za-z0-9-]{1,64}\/status\/(NewRequest|AwaitingAction|InDispute|Accepted|Rejected|Refunded|Cancelled)$/i,
+    parametreler: { offset: "sayi", limit: "sayi" },
+  },
   {
     ad: "kategoriler",
     yontem: "GET",
+    aile: HB_AILE_MPOP,
     kalip: /^\/product\/api\/categories\/get-all-categories$/,
     parametreler: { page: "sayi", size: "sayi", leaf: "mantik" },
   },
@@ -118,6 +157,11 @@ export function hbKapiDenetle(url, yontem) {
      gercek oms-external-sit sunucusuna gonderilemez. */
   if (uc.sunucu && u.hostname !== uc.sunucu) {
     return { hata: `${uc.ad} yalnızca ${uc.sunucu} sunucusunda kullanılabilir` };
+  }
+  /* Uc kendi sunucu ailesinin DISINDA calismaz. Ailesi tanimsiz bir uc
+     gecemez: varsayilan REDDET. */
+  if (!uc.aile || !uc.aile.has(u.hostname)) {
+    return { hata: `${uc.ad} bu sunucuda kullanılamaz: ${u.hostname}` };
   }
   /* GET disindaki her yontem, acikca o yontem icin beyaz listeye alinmis
      olmak zorundadir. Varsayilan hala REDDET. */
@@ -525,5 +569,112 @@ export async function hbCanliBaglantiTesti(env) {
           : "Canli baglanti kurulamadi.",
     not: "SALT OKUNUR. Hicbir siparis, urun, fiyat veya stok degistirilmedi. "
        + "POST/PUT/PATCH/DELETE yapilmadi. Secret degerleri bu yanitta YOKTUR.",
+  };
+}
+
+/* ---- CANLI SALT OKUNUR SERVISLER (19.12.2026) ----
+   Hepsiburada entegratoru aktiflesti. Bu islevler YALNIZCA GET yapar; her biri
+   hbCanliGet uzerinden kapidan gecer, kapi da ucu kendi sunucu ailesine baglar.
+   Musteri adi, telefonu ve adresi CAGIRANA DONDURULMEZ: siparis ve iade
+   kayitlarinda bu alanlar cikarilir. */
+
+/** Kayitlardan kisisel alanlari temizler. Mehmet Bey'in kurali:
+    "Musteri adi, telefon, adres YAZMA." */
+const HB_KISISEL_ALANLAR = new Set([
+  "name", "firstname", "lastname", "fullname", "customername", "recipientname",
+  "phone", "phonenumber", "gsm", "mobile", "email", "mail",
+  "address", "addressline", "addressdetail", "shippingaddress", "billingaddress",
+  "taxnumber", "identitynumber", "tckn", "customerid", "customer",
+]);
+export function hbKisiselAyikla(deger, derinlik = 0) {
+  if (derinlik > 12) return null;
+  if (Array.isArray(deger)) return deger.map((x) => hbKisiselAyikla(x, derinlik + 1));
+  if (!deger || typeof deger !== "object") return deger;
+  const cikti = {};
+  for (const [k, v] of Object.entries(deger)) {
+    if (HB_KISISEL_ALANLAR.has(k.toLowerCase().replace(/[^a-z]/g, ""))) continue;
+    cikti[k] = hbKisiselAyikla(v, derinlik + 1);
+  }
+  return cikti;
+}
+
+function hbSayi(deger, varsayilan, enFazla) {
+  const n = Number(deger);
+  if (!Number.isFinite(n) || n < 0) return varsayilan;
+  return Math.min(Math.floor(n), enFazla);
+}
+
+/** Canli iade/talep listesi. durum verilirse statuye gore filtreler. */
+export async function hbCanliIadeler(env, args = {}) {
+  const mid = env.HB_LIVE_MERCHANT;
+  if (!mid || !env.HB_LIVE_PASS || !env.HB_LIVE_AGENT) {
+    return { hata: "Canli Hepsiburada Secret'lari tanimli degil", yapilandirildi: false };
+  }
+  const limit = hbSayi(args.limit, 50, 200);
+  const offset = hbSayi(args.offset, 0, 100000);
+  const GECERLI = ["NewRequest", "AwaitingAction", "InDispute", "Accepted",
+                   "Rejected", "Refunded", "Cancelled"];
+  let yol = `/claims/merchantid/${mid}`;
+  if (args.durum) {
+    const d = GECERLI.find((x) => x.toLowerCase() === String(args.durum).toLowerCase());
+    if (!d) return { hata: `gecersiz durum. Gecerli: ${GECERLI.join(", ")}` };
+    yol += `/status/${d}`;
+  }
+  const url = `${HB_CANLI_OMS}${yol}?offset=${offset}&limit=${limit}`;
+  const r = await hbCanliGet(env, url);
+  if (r.hata) return { hata: r.hata, durum: r.durum ?? null };
+  return {
+    kaynak: "Hepsiburada CANLI /claims (salt okunur)",
+    httpDurum: r.durum, sureMs: r.sureMs,
+    durumSuzgeci: args.durum || "tumu",
+    kayitSayisi: Array.isArray(r.veri) ? r.veri.length
+      : (Array.isArray(r.veri?.items) ? r.veri.items.length : null),
+    veri: hbKisiselAyikla(r.veri),
+    not: "Musteri adi, telefonu ve adresi bu yanittan CIKARILMISTIR. Talebe yanit verme ucu BILEREK yoktur; iade onayi/reddi Mehmet Bey'e aittir.",
+  };
+}
+
+/** Canli siparis listesi (salt okunur, kisisel alanlar cikarilmis). */
+export async function hbCanliSiparisler(env, args = {}) {
+  const mid = env.HB_LIVE_MERCHANT;
+  if (!mid || !env.HB_LIVE_PASS || !env.HB_LIVE_AGENT) {
+    return { hata: "Canli Hepsiburada Secret'lari tanimli degil", yapilandirildi: false };
+  }
+  const limit = hbSayi(args.limit, 50, 200);
+  const offset = hbSayi(args.offset, 0, 100000);
+  let url = `${HB_CANLI_OMS}/orders/merchantid/${mid}?offset=${offset}&limit=${limit}`;
+  const tarih = /^\d{4}-\d{2}-\d{2}/;
+  if (args.baslangic && tarih.test(args.baslangic)) url += `&beginDate=${args.baslangic}`;
+  if (args.bitis && tarih.test(args.bitis)) url += `&endDate=${args.bitis}`;
+  const r = await hbCanliGet(env, url);
+  if (r.hata) return { hata: r.hata, durum: r.durum ?? null };
+  return {
+    kaynak: "Hepsiburada CANLI /orders (salt okunur)",
+    httpDurum: r.durum, sureMs: r.sureMs,
+    kayitSayisi: Array.isArray(r.veri) ? r.veri.length
+      : (Array.isArray(r.veri?.items) ? r.veri.items.length : null),
+    veri: hbKisiselAyikla(r.veri),
+    not: "Musteri adi, telefonu ve adresi bu yanittan CIKARILMISTIR.",
+  };
+}
+
+/** Canli listeleme kayitlari: urun ve stok takibi (salt okunur). */
+export async function hbCanliListeler(env, args = {}) {
+  const mid = env.HB_LIVE_MERCHANT;
+  if (!mid || !env.HB_LIVE_PASS || !env.HB_LIVE_AGENT) {
+    return { hata: "Canli Hepsiburada Secret'lari tanimli degil", yapilandirildi: false };
+  }
+  const limit = hbSayi(args.limit, 50, 200);
+  const offset = hbSayi(args.offset, 0, 100000);
+  const url = `${HB_CANLI_LISTING}/listings/merchantid/${mid}?offset=${offset}&limit=${limit}`;
+  const r = await hbCanliGet(env, url);
+  if (r.hata) return { hata: r.hata, durum: r.durum ?? null };
+  return {
+    kaynak: "Hepsiburada CANLI /listings (salt okunur)",
+    httpDurum: r.durum, sureMs: r.sureMs,
+    kayitSayisi: Array.isArray(r.veri) ? r.veri.length
+      : (Array.isArray(r.veri?.items) ? r.veri.items.length : null),
+    veri: r.veri,
+    not: "Fiyat ve stok DEGISTIRILMEDI; bu uc yalnizca okur.",
   };
 }

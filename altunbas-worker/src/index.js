@@ -21,7 +21,9 @@ import { ARALIKLAR, sirasiGelenler, ONEM, bildirimGonderilsinMi, buyboxDegerlend
 import { medyaListe, medyaBilgi, medyaOku, medyaOzet, medyaButunluk, medyaAnahtarDenetle,
          MedyaRed, MEDYA_IZINLI_ONEKLER, medyaIndir } from "./medya.js";
 import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
-         hbKategoriler, hbYapilandirildi, hbEksikSecretlar, hbTestSiparisiOlustur, hbCanliBaglantiTesti, hbCanliYapilandirildi, hbCanliEksikSecretlar } from "./hepsiburada.js";
+         hbKategoriler, hbYapilandirildi, hbEksikSecretlar, hbTestSiparisiOlustur, hbCanliBaglantiTesti, hbCanliYapilandirildi, hbCanliEksikSecretlar,
+  hbCanliIadeler, hbCanliSiparisler, hbCanliListeler,
+} from "./hepsiburada.js";
 import { uygulamaIstegi } from "./uygulama.js";
 import { uretimIstegi, uretimOtoDenetim, uretimBiletUret } from "./uretim.js";
 
@@ -1612,6 +1614,12 @@ const ARACLAR = [
     inputSchema: { type: "object", properties: { satisGun: { type: "number" }, dilim: { type: "number" }, dilimBoyu: { type: "number" }, satirsiz: { type: "boolean" } } } },
   { name: "hb_canli_test", description: "Hepsiburada CANLI ortam baglanti testi (SALT OKUNUR). Iki Basic kimlik bicimini sirayla dener ve hangisinin calistigini raporlar. 403 donerse entegrator yetkisi henuz aktif degildir. Hicbir Secret degeri donmez. POST/PUT/PATCH/DELETE YAPILMAZ.",
     inputSchema: { type: "object", properties: {} } },
+  { name: "hb_canli_iadeler", description: "Hepsiburada CANLI iade/talep kayitlari (SALT OKUNUR). durum verilirse statuye gore suzer: NewRequest, AwaitingAction, InDispute, Accepted, Rejected, Refunded, Cancelled. Musteri adi, telefonu ve adresi yanittan CIKARILIR. Talebe yanit verme, onaylama veya reddetme ucu YOKTUR; iade karari Mehmet Bey'e aittir.",
+    inputSchema: { type: "object", properties: { durum: { type: "string" }, limit: { type: "number" }, offset: { type: "number" } } } },
+  { name: "hb_canli_siparisler", description: "Hepsiburada CANLI siparisleri (SALT OKUNUR). Gercek magaza siparisleridir. baslangic ve bitis YYYY-AA-GG bicimindedir. Musteri adi, telefonu ve adresi yanittan CIKARILIR. Hicbir siparis durumu degistirilmez.",
+    inputSchema: { type: "object", properties: { baslangic: { type: "string" }, bitis: { type: "string" }, limit: { type: "number" }, offset: { type: "number" } } } },
+  { name: "hb_canli_listeler", description: "Hepsiburada CANLI listeleme kayitlari: urun, fiyat ve stok (SALT OKUNUR). Gercek magaza ilanlaridir. Fiyat ve stok DEGISTIRILMEZ.",
+    inputSchema: { type: "object", properties: { limit: { type: "number" }, offset: { type: "number" } } } },
   { name: "hb_sit_test", description: "Hepsiburada SIT (TEST ortami) baglanti ve kimlik dogrulama testi. Basic Auth + User-Agent ile siparis, listeleme ve kategori servislerini tek tek dener, HTTP kodlarini raporlar. SALT OKUNUR. Kimlik bilgisi DONDURMEZ. Canli ortam degildir.",
     inputSchema: { type: "object", properties: {} } },
   { name: "hb_sit_siparisler", description: "Hepsiburada SIT TEST siparislerini okur. Gercek magaza siparisi DEGILDIR, test ortami verisidir.",
@@ -1667,6 +1675,9 @@ async function aracCalistir(env, ad, args = {}) {
     case "sistem_durumu": return saglik(env);
     case "tablo_analiz": return tabloAnaliz(env, args);
     case "hb_canli_test": return hbCanliBaglantiTesti(env);
+    case "hb_canli_iadeler": return hbCanliIadeler(env, args || {});
+    case "hb_canli_siparisler": return hbCanliSiparisler(env, args || {});
+    case "hb_canli_listeler": return hbCanliListeler(env, args || {});
     case "hb_sit_test": return hbBaglantiTesti(env);
     case "hb_sit_siparisler": return hbSiparisler(env, args);
     case "hb_sit_siparis_detay": return hbSiparisDetay(env, args);
