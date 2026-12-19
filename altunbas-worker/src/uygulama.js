@@ -58,6 +58,36 @@ async function jwksAl(env) {
 }
 
 /**
+ * TESHIS: Istekte hangi Cloudflare Access baslilari var? YALNIZCA BASLIK ADI
+ * doner; DEGER ASLA donmez (jeton, e-posta, kimlik sizmaz).
+ *
+ * Neden gerekli: Access, jetonu yalnizca istek bir Access uygulamasinin
+ * ICINDEN gectiginde ekler. Hic Access basligi yoksa sorun Worker'da degil,
+ * uygulamanin yol eslesmesindedir. 19.12.2026'da tam bu durum yasandi:
+ * sayfa aciliyor ama jeton gelmiyordu.
+ */
+export function accessBaslikTeshisi(istek) {
+  const bulunan = [];
+  for (const [ad] of istek.headers) {
+    const a = ad.toLowerCase();
+    if (a.startsWith("cf-access-") || a === "cf-ray" || a === "cf-ipcountry") {
+      bulunan.push(ad);
+    }
+  }
+  bulunan.sort();
+  const jetonVar = bulunan.some((a) => a.toLowerCase() === "cf-access-jwt-assertion");
+  return {
+    accessBasliklari: bulunan,          /* yalnizca ADLAR */
+    jetonGeldiMi: jetonVar,
+    teshis: jetonVar
+      ? "Access jetonu geldi: istek Access uzerinden gecti."
+      : (bulunan.length === 0
+          ? "HIC Access basligi yok: istek Access uygulamasina UGRAMADAN Worker'a geldi. Uygulamanin alan adi veya yol eslesmesi bu adresi KAPSAMIYOR."
+          : "Access baslilari var ama JETON YOK: uygulama eslesiyor olabilir fakat oturum kurulmamis."),
+  };
+}
+
+/**
  * Access jetonunu DOĞRULAR. İmza, süre ve aud alanı kontrol edilir.
  * Doğrulanmayan hiçbir jeton kabul edilmez — jetonun içindeki e-postaya
  * imza doğrulanmadan ASLA güvenilmez.
@@ -75,6 +105,10 @@ export async function accessDogrula(istek, env) {
   }
   const parca = jeton.split(".");
   if (parca.length !== 3) return { gecerli: false, kod: 401, sebep: "Jeton biçimi geçersiz." };
+  /* Parcalar BOS OLAMAZ: "a..c" uc parcaya bolunur ama jeton degildir. */
+  if (parca.some((x) => x.length === 0)) {
+    return { gecerli: false, kod: 401, sebep: "Jeton biçimi geçersiz." };
+  }
 
   let bas, govde;
   try {
@@ -82,6 +116,14 @@ export async function accessDogrula(istek, env) {
     govde = JSON.parse(b64urlMetin(parca[1]));
   } catch {
     return { gecerli: false, kod: 401, sebep: "Jeton çözümlenemedi." };
+  }
+
+  /* ALGORITMA DENETIMI (19.12.2026 eklendi): Cloudflare Access RS256 kullanir.
+     "none" ile imzasiz jeton veya HS256 ile simetrik jeton KABUL EDILMEZ.
+     Imza dogrulamasi bunlari zaten gecirmezdi, ama niyeti kodda acikca
+     belirtmek, ileride imza kurulumu degisirse acik birakmaz. */
+  if (bas.alg !== "RS256") {
+    return { gecerli: false, kod: 401, sebep: "Jeton algoritması kabul edilmiyor." };
   }
 
   let anahtarlar;
@@ -294,8 +336,13 @@ export async function uygulamaIstegi(istek, env, durumOku) {
     }
     const k = await accessDogrula(istek, env);
     if (!k.gecerli) {
-      return Response.json({ girisVar: false, yetkiler: [], ekranlar: [] },
-        { status: k.kod, headers: basliklar });
+      /* Veri YOK, yetki YOK. Yalnizca NEDEN giremedigini soyleyen teshis:
+         baslik ADLARI ve sebep. Hicbir deger, jeton veya e-posta yok. */
+      return Response.json({
+        girisVar: false, yetkiler: [], ekranlar: [],
+        sebep: k.sebep,
+        ...accessBaslikTeshisi(istek),
+      }, { status: k.kod, headers: basliklar });
     }
     const r = await rolBul(env, k.eposta);
     const profil = kullaniciProfili(r.rol, r.ad);
