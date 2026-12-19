@@ -28,6 +28,7 @@ import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
 } from "./hepsiburada.js";
 import { uygulamaIstegi, accessTakimAlani } from "./uygulama.js";
 import { mobilOzetYaz } from "./kopru.js";
+import { kuyrukOku, kuyrukIsle } from "./islem.js";
 import { uretimIstegi, uretimOtoDenetim, uretimBiletUret } from "./uretim.js";
 
 const TY_BASE = "https://api.trendyol.com/integration";
@@ -1634,6 +1635,10 @@ const ARACLAR = [
     inputSchema: { type: "object", properties: { satisGun: { type: "number" }, dilim: { type: "number" }, dilimBoyu: { type: "number" }, satirsiz: { type: "boolean" } } } },
   { name: "hb_canli_test", description: "Hepsiburada CANLI ortam baglanti testi (SALT OKUNUR). Iki Basic kimlik bicimini sirayla dener ve hangisinin calistigini raporlar. 403 donerse entegrator yetkisi henuz aktif degildir. Hicbir Secret degeri donmez. POST/PUT/PATCH/DELETE YAPILMAZ.",
     inputSchema: { type: "object", properties: {} } },
+  { name: "mobil_kuyruk_oku", description: "Mobil uygulamadan gonderilen islem kuyrugunu okur (SALT OKUNUR). Gorev verme, Genel Mudure talimat ve icerik onay/red/duzeltme istekleri. Her kayitta islemId, tur, hedef, baslik, aciklama, oncelik, durum, isteyen (denetim izi) ve zaman bulunur. Ticari islem turu YOKTUR.",
+    inputSchema: { type: "object", properties: {} } },
+  { name: "mobil_kuyruk_isle", description: "Panele aktarilan islemleri ISLENDI olarak imler. YALNIZCA durum ve islenme alanlarini degistirir; islemin icerigine, isteyenine ve denetim izine DOKUNMAZ. Yalnizca mobil:kuyruk anahtarina yazar. Degisiklik yoksa KV'ye YAZMAZ.",
+    inputSchema: { type: "object", properties: { islemIdler: { type: "array", items: { type: "string" } } }, required: ["islemIdler"] } },
   { name: "mobil_ozet_yaz", description: "MOBIL VERI KOPRUSU. 20 personelin calisma kayitlarini, gorev ozetlerini ve islem gecmisini mobil uygulamaya tasir. YALNIZCA tek KV anahtarina (mobil:ozet) yazar; R2'ye, diger KV kayitlarina, fiyat/stok/siparis/ilan/reklam/iade verisine ERISEMEZ. Beyaz liste disi alan iceren yuk REDDEDILIR. Yuk 15 dakikadan eski olamaz, 60 KB'i asamaz, en fazla 25 personel ve 60 gorev tasiyabilir. Ayni icerik 20 dakika icinde yeniden gonderilirse YAZILMAZ (gereksiz KV yazmasi onlenir).",
     inputSchema: { type: "object", properties: { yuk: { type: "object", description: "uretilme (ISO), personel[], gorevler[], gorevSayaci, sayaclar" } }, required: ["yuk"] } },
   { name: "hb_canli_paketler", description: "Hepsiburada CANLI paket ve kargo durumlari (SALT OKUNUR). durum: paketlenmis (varsayilan, paketlenecek siparisler) | kargoda | teslim | teslimEdilemedi | faturasiz. Kayit sinirlari resmi: paketlenmis 10, digerleri 50. Tarih araligi EN FAZLA 24 SAAT; daha genisi dilimlere bolunmelidir. Musteri kisisel verileri yanittan CIKARILIR. Paketlenecek siparis sayisinin 0 olmasi toplam satisin 0 oldugu anlamina GELMEZ.",
@@ -1705,6 +1710,8 @@ async function aracCalistir(env, ad, args = {}) {
     case "sistem_durumu": return saglik(env);
     case "tablo_analiz": return tabloAnaliz(env, args);
     case "hb_canli_test": return hbCanliBaglantiTesti(env);
+    case "mobil_kuyruk_oku": return kuyrukOku(env);
+    case "mobil_kuyruk_isle": return kuyrukIsle(env, args || {});
     case "mobil_ozet_yaz": return mobilOzetYaz(env, args || {});
     case "hb_canli_paketler": return hbCanliPaketler(env, args || {});
     case "hb_canli_paket_detay": return hbCanliPaketDetay(env, args || {});

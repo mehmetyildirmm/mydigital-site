@@ -171,3 +171,54 @@ export async function kuyrukOku(env) {
     islemler: liste.slice(-30).reverse(),
   };
 }
+
+/**
+ * Kuyruktaki işlemleri İŞLENDİ olarak imler. Aktarım görevi panele yazdıktan
+ * sonra çağırır. YALNIZCA durum ve islenme alanlarını değiştirir; işlemin
+ * içeriğine, isteyenine ve denetim izine DOKUNMAZ.
+ */
+export async function kuyrukIsle(env, args = {}) {
+  if (!env.DURUM) return { hata: "KV baglantisi yok" };
+  const kimlikler = Array.isArray(args.islemIdler) ? args.islemIdler : null;
+  if (!kimlikler || kimlikler.length === 0) {
+    return { hata: "islemIdler dizisi zorunlu" };
+  }
+  if (kimlikler.length > KUYRUK_AZAMI) return { hata: "cok fazla kimlik" };
+  for (const x of kimlikler) {
+    if (typeof x !== "string" || !/^is-\d{14}-[a-z0-9]{6}$/.test(x)) {
+      return { hata: `gecersiz islem kimligi: ${String(x).slice(0, 40)}` };
+    }
+  }
+  let kuyruk = null;
+  try { kuyruk = await env.DURUM.get(KUYRUK_ANAHTARI, { type: "json" }); } catch { kuyruk = null; }
+  const liste = Array.isArray(kuyruk && kuyruk.islemler) ? kuyruk.islemler : [];
+  if (!liste.length) return { islenen: 0, bulunamayan: kimlikler, not: "kuyruk bos" };
+
+  const simdi = new Date().toISOString();
+  const hedef = new Set(kimlikler);
+  let islenen = 0;
+  for (const x of liste) {
+    if (hedef.has(x.islemId) && x.durum === "bekliyor") {
+      x.durum = "islendi"; x.islenme = simdi; islenen++;
+      hedef.delete(x.islemId);
+    } else if (hedef.has(x.islemId)) {
+      hedef.delete(x.islemId);   /* zaten islenmis */
+    }
+  }
+  if (islenen === 0) {
+    return { islenen: 0, bulunamayan: [...hedef], not: "degisiklik yok, KV'ye yazilmadi" };
+  }
+  /* Kuyruğu 200 kayıtta tut: en eski işlenmişler düşer, bekleyenler KALIR. */
+  const bekleyen = liste.filter((x) => x.durum === "bekliyor");
+  const islenmis = liste.filter((x) => x.durum !== "bekliyor").slice(-150);
+  try {
+    await env.DURUM.put(KUYRUK_ANAHTARI,
+      JSON.stringify({ guncelleme: simdi, islemler: [...islenmis, ...bekleyen] }));
+  } catch (e) {
+    return { hata: `kuyruk yazilamadi: ${String(e && e.message || e)}` };
+  }
+  return {
+    islenen, bulunamayan: [...hedef], kalanBekleyen: bekleyen.length,
+    not: "Yalnizca durum ve islenme alanlari degisti. Denetim izi korundu.",
+  };
+}
