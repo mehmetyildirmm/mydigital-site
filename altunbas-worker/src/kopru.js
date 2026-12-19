@@ -33,7 +33,16 @@ const PERSONEL_ALANLARI = new Set([
   "gorevKaydi", "bugunku", "ciktili", "kendiGorevi", "saat",
   "bilgisayaraBagliMi", "gorevTanimi", "veriKaynaklari",
 ]);
-const GOREV_ALANLARI = new Set(["id", "personel", "personelAd", "baslik", "durum", "tarih"]);
+/* 19.12.2026: "cikti" ve "kaynak" eklendi. Nedeni: Mehmet Bey mobil gorev
+   SONUCLARINI ayrintili gormek istedi, ama kopru yalnizca baslik ve durum
+   tasiyordu; telefonda sonuc alani HER ZAMAN bos gorunurdu.
+   cikti buyuk olabilir (Genel Mudur'un 19.12 ciktisi ~6 KB idi), bu yuzden
+   gorev basina KIRPILIR ve kirpildigi ACIKCA yazilir. */
+const GOREV_ALANLARI = new Set(["id", "personel", "personelAd", "baslik", "durum",
+                                "tarih", "cikti", "kaynak"]);
+/* Gorev basina cikti siniri. Toplam yuk zaten KOPRU_AZAMI_BAYT ile sinirli;
+   bu, tek bir devasa ciktinin butun yuku yemesini onler. */
+export const KOPRU_AZAMI_CIKTI = 3500;
 const KOK_ALANLARI = new Set([
   "uretilme", "personel", "gorevler", "gorevSayaci",
   "bugunCalisan", "kendiGoreviOlan", "bilgisayaraBagli",
@@ -123,10 +132,33 @@ export function kopruYukDenetle(yuk) {
     if (g.durum !== undefined && g.durum !== null && !GOREV_DURUMLARI.has(g.durum)) {
       return { hata: `gecersiz gorev durumu: ${g.durum}` };
     }
+    /* cikti nesne de olabilir, metin de. Ikisini de JSON'a cevirip kirpiyoruz:
+       mobil taraf dallandir() ile okur, kirpilmissa bunu kullaniciya SOYLER. */
+    let cikti = null;
+    if (g.cikti !== undefined && g.cikti !== null) {
+      let ham;
+      try { ham = typeof g.cikti === "string" ? g.cikti : JSON.stringify(g.cikti); }
+      catch { ham = null; }
+      if (ham === null) {
+        cikti = { kirpildi: true, not: "Sonuc alani cozulemedi; panelden bakin." };
+      } else if (ham.length > KOPRU_AZAMI_CIKTI) {
+        cikti = {
+          kirpildi: true,
+          tamBoyut: ham.length,
+          not: "Sonuc bu ekran icin uzun. Ilk " + KOPRU_AZAMI_CIKTI
+             + " karakter gosteriliyor; tamami panelde.",
+          parca: ham.slice(0, KOPRU_AZAMI_CIKTI),
+        };
+      } else {
+        cikti = typeof g.cikti === "string" ? g.cikti : g.cikti;
+      }
+    }
     gorevler.push({
       id: metin(g.id, 90) ?? null, personel: metin(g.personel, 40) ?? null,
       personelAd: metin(g.personelAd, 80) ?? null, baslik: metin(g.baslik, 160) ?? null,
       durum: g.durum ?? "bekliyor", tarih: metin(g.tarih, 40) ?? null,
+      kaynak: metin(g.kaynak, 24) ?? null,
+      ...(cikti !== null ? { cikti } : {}),
     });
   }
 

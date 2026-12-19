@@ -2,6 +2,7 @@ import { hbCanliYapilandirildi, hbYapilandirildi } from "./hepsiburada.js";
 import { mobilOzetOku } from "./kopru.js";
 import { islemAl, kuyrukOku, ISLEM_TURLERI } from "./islem.js";
 import { rolBul, kullaniciProfili } from "./roller.js";
+import { medyaListe, medyaTip } from "./medya.js";
 /**
  * ALTUNBAŞ AI OFFICE — MOBİL UYGULAMA UCU (PWA)
  *
@@ -287,6 +288,34 @@ button.birincil:disabled{opacity:.55}
 .sonuc{margin-top:12px;padding:12px;border-radius:10px;font-size:13.5px}
 .sonuc.iyi{background:rgba(15,157,88,.12);color:var(--iyi)}
 .sonuc.kotu{background:rgba(217,48,37,.12);color:var(--kotu)}
+/* ---- 2D KAT PLANI ---- */
+.plan{width:100%;height:auto;display:block;margin:4px 0 2px;touch-action:manipulation}
+.plan rect{fill:var(--yuzey2,#f1f3f4);stroke:var(--cizgi,#dadce0);stroke-width:1.2}
+.odaG{cursor:pointer}
+.odaG:active rect{fill:rgba(26,115,232,.14)}
+.odaAd{font-size:9px;font-weight:700;fill:var(--ikincil,#5f6368);letter-spacing:.3px}
+.odaSay{font-size:9px;font-weight:700;fill:var(--ikincil,#5f6368)}
+.pNokta{cursor:pointer;stroke:#fff;stroke-width:1.5}
+.pNokta:active{stroke:var(--vurgu,#1a73e8);stroke-width:2.5}
+/* ---- GALERİ ---- */
+.galeri{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:2px 0 14px}
+.gkart{display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:8px;
+  background:var(--yuzey,#fff);border:1px solid var(--cizgi,#dadce0);border-radius:12px;
+  min-height:120px;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.gkart:active{background:rgba(26,115,232,.08)}
+.gkart img{width:100%;height:84px;object-fit:cover;border-radius:8px;background:#eee}
+.gikon{height:84px;display:flex;align-items:center;justify-content:center;font-size:30px;
+  background:var(--yuzey2,#f1f3f4);border-radius:8px}
+.gad{font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gnot{font-size:11px;color:var(--ikincil,#5f6368)}
+.tamGorsel{width:100%;max-height:52vh;object-fit:contain;border-radius:10px;background:#000;display:block}
+.indirBtn{display:block;margin-top:12px;padding:14px;border-radius:12px;text-align:center;
+  background:var(--vurgu,#1a73e8);color:#fff;font-weight:700;text-decoration:none;font-size:16px}
+/* ---- GÖREV SONUCU ---- */
+.dal{padding:7px 10px;margin:4px 0;background:var(--yuzey2,#f1f3f4);border-radius:8px;
+  font-size:13px;line-height:1.45;word-break:break-word}
+.dalAd{margin:10px 0 2px;font-size:11px;font-weight:700;letter-spacing:.4px;
+  text-transform:uppercase;color:var(--ikincil,#5f6368)}
 </style></head><body>
 <header>
   <h1>ALTUNBAŞ AI OFFICE</h1>
@@ -299,6 +328,7 @@ button.birincil:disabled{opacity:.55}
   <button role="tab" data-ekran="gorevler" aria-selected="false"><span class="ikon">✓</span>Görevler</button>
   <button role="tab" data-ekran="pazaryeri" aria-selected="false"><span class="ikon">🛒</span>Pazaryeri</button>
   <button role="tab" data-ekran="islem" aria-selected="false"><span class="ikon">✎</span>İşlem</button>
+  <button role="tab" data-ekran="galeri" aria-selected="false"><span class="ikon">🖼️</span>Galeri</button>
   <button role="tab" data-ekran="sistem" aria-selected="false"><span class="ikon">⚙️</span>Sistem</button>
 </nav>
 <div class="perde" id="perde"></div>
@@ -311,6 +341,7 @@ button.birincil:disabled{opacity:.55}
 const $ = (s) => document.querySelector(s);
 let VERI = null, PROFIL = null, EKRAN = "ozet", GOREV_SUZGEC = "bekliyor";
 let ISLEM_IZIN = [], ISLEM_KUYRUK = [];
+let GALERI = null, GALERI_HATA = null, GALERI_YUKLENIYOR = false;
 
 /* ---- TÜRKÇE BİÇİMLENDİRME ---- */
 const PARA = new Intl.NumberFormat("tr-TR", { style:"currency", currency:"TRY",
@@ -405,6 +436,53 @@ function ekranOfis(){
     h += '<div class="kart hata"><b>Veri güncel değil.</b><div class="not">'
       + kacar(o.bayatUyarisi)+'</div></div>';
   }
+  /* ---- GERCEK 2D KAT PLANI ----
+     19.12.2026: Mehmet Bey kutucuk listesini acikca reddetti. Bu bir kat
+     planidir: odalar olceklenmis, personel noktalari odalarin ICINE yerlesir,
+     her oda dokunulabilir. Telefonda parmakla kullanilsin diye 360x520
+     viewBox ve en az 44px dokunma hedefi. Renkler GERCEK calisma kaydindan:
+     yesil bugun calisti, sari kaydi eski, kirmizi gorevi yok, gri kayit yok. */
+  const ODA_YERI = {
+    makam:      { x: 14,  y: 14,  g: 332, h: 74,  ad: "GENEL MÜDÜRLÜK" },
+    pazaryeri:  { x: 14,  y: 96,  g: 162, h: 92,  ad: "PAZARYERLERİ" },
+    operasyon:  { x: 184, y: 96,  g: 162, h: 92,  ad: "OPERASYON" },
+    analiz:     { x: 14,  y: 196, g: 162, h: 82,  ad: "ANALİZ" },
+    musteri:    { x: 184, y: 196, g: 162, h: 82,  ad: "MÜŞTERİ HİZMETLERİ" },
+    pazarlama:  { x: 14,  y: 286, g: 162, h: 92,  ad: "GRAFİK STÜDYOSU" },
+    uretim:     { x: 184, y: 286, g: 162, h: 92,  ad: "VİDEO VE SES STÜDYOSU" },
+    denetim:    { x: 14,  y: 386, g: 162, h: 82,  ad: "DENETİM" },
+    destek:     { x: 184, y: 386, g: 162, h: 82,  ad: "DESTEK" },
+    diger:      { x: 14,  y: 476, g: 332, h: 36,  ad: "DİĞER" },
+  };
+  const NOKTA_RENK = { iyi:"#1e8e3e", bekle:"#f29900", kotu:"#d93025", notr:"#9aa0a6" };
+  let svg = '<svg viewBox="0 0 360 524" class="plan" role="img" '
+    + 'aria-label="Altunbaş AI Office kat planı">';
+  for(const [ekip, oda] of Object.entries(ODA_YERI)){
+    const liste = odalar[ekip] || [];
+    if(!liste.length && ekip === "diger") continue;
+    const bugun = liste.filter((k) => k.durum === "iyi").length;
+    svg += '<g class="odaG" data-oda="'+kacar(ekip)+'">'
+      + '<rect x="'+oda.x+'" y="'+oda.y+'" width="'+oda.g+'" height="'+oda.h+'" rx="8"/>'
+      + '<text class="odaAd" x="'+(oda.x+9)+'" y="'+(oda.y+17)+'">'+kacar(oda.ad)+'</text>'
+      + '<text class="odaSay" x="'+(oda.x+oda.g-9)+'" y="'+(oda.y+17)+'" text-anchor="end">'
+      + bugun+'/'+liste.length+'</text>';
+    /* Personel noktalari odanin icine satir satir dizilir. */
+    const sutun = Math.max(1, Math.floor((oda.g - 18) / 30));
+    liste.forEach((k, i) => {
+      const cx = oda.x + 18 + (i % sutun) * 30;
+      const cy = oda.y + 36 + Math.floor(i / sutun) * 26;
+      if(cy > oda.y + oda.h - 6) return;   /* tasma: cizme, listede zaten var */
+      svg += '<circle class="pNokta" data-kisi="'+kacar(k.kod)+'" cx="'+cx+'" cy="'+cy
+        + '" r="9" fill="'+(NOKTA_RENK[k.durum] || NOKTA_RENK.notr)+'">'
+        + '<title>'+kacar((k.unvan || k.kod)+" — "+(k.durumYazi || ""))+'</title></circle>';
+    });
+    svg += '</g>';
+  }
+  svg += '</svg>';
+  h += '<div class="kart"><h2>Kat planı</h2>'+svg
+    + '<div class="not">Odaya veya personel noktasına dokunun. '
+    + 'Noktalar gerçek çalışma kaydından gelir; boş oda boş gösterilir.</div></div>';
+
   h += '<div class="kart"><h2>2D Ofis · '+sayi(kisiler.length)+' personel</h2>'
     + '<div class="sat"><span>Son veri güncellemesi</span><b>'+saat(o.guncellemeZamani)+'</b></div>'
     + '<div class="sat"><span>Tazelik</span>'
@@ -416,7 +494,8 @@ function ekranOfis(){
     + '<div class="not">Noktalar gerçek çalışma kaydından gelir: yeşil bugün çalıştı, '
     + 'sarı kaydı eski, gri kayıt yok.</div></div>';
   for(const [ekip, liste] of Object.entries(odalar)){
-    h += '<div class="oda">'+kacar(odaAd[ekip] || ekip)+'</div><div class="ofis">';
+    h += '<div class="oda" data-odaliste="'+kacar(ekip)+'">'+kacar(odaAd[ekip] || ekip)
+      + '</div><div class="ofis">';
     for(const k of liste){
       h += '<button class="kisi" data-kisi="'+kacar(k.kod)+'">'
         + '<span class="ad">'+kacar(k.unvan || k.kod)+'</span>'
@@ -446,10 +525,13 @@ function ekranGorevler(){
   }
   if(!liste.length) return h + '<div class="bos">Bu durumda görev yok.</div>';
   for(const g of liste.slice(0,40)){
-    h += '<div class="gorev"><div class="bas">'
+    /* data-gorev: dokununca sonuc alani ayrintili acilir (19.12.2026). */
+    h += '<div class="gorev" data-gorev="'+kacar(g.id)+'" role="button" tabindex="0">'
+      + '<div class="bas">'
       + '<div style="flex:1"><div class="baslik">'+kacar(g.baslik || g.id)+'</div>'
       + '<div class="meta">'+kacar(g.personelAd || g.personel || "—")
-      + (g.tarih ? ' · '+saat(g.tarih) : '') + '</div></div>'
+      + (g.tarih ? ' · '+saat(g.tarih) : '')
+      + (g.cikti != null ? ' · sonuç var' : '') + '</div></div>'
       + rozet({durum: g.durum === "tamamlandi" ? "iyi" : g.durum === "hata" ? "kotu" : "bekle",
                yazi: g.durum}) + '</div></div>';
   }
@@ -609,11 +691,152 @@ function kisiAc(kod){
 }
 function kisiKapat(){ $("#perde").dataset.acik = "0"; $("#altsayfa").dataset.acik = "0"; }
 
+/* ---- GALERİ: GÖRSEL, REELS VE SESLENDİRME ----
+   19.12.2026'da eklendi. Dosyalar R2'de ve HERKESE AÇIK DEĞİL: her istek
+   Cloudflare Access girişi ister. Bu yüzden <img> ve <video> etiketleri
+   /uygulama/medya/... adresini kullanır; tarayıcı Access çerezini kendisi taşır. */
+const MEDYA_YOL = (a) => "/uygulama/medya/" + a.split("/").map(encodeURIComponent).join("/");
+
+async function galeriYukle(){
+  if(GALERI_YUKLENIYOR) return;
+  GALERI_YUKLENIYOR = true; GALERI_HATA = null;
+  try{
+    const y = await fetch("/uygulama/galeri", { credentials:"include", cache:"no-store" });
+    if(!y.ok){ GALERI_HATA = "Galeri alınamadı (HTTP " + y.status + ")."; }
+    else { GALERI = await y.json(); }
+  }catch(e){ GALERI_HATA = "Galeri alınamadı: " + (e && e.message || e); }
+  GALERI_YUKLENIYOR = false;
+  if(EKRAN === "galeri") ciz();
+}
+
+function ekranGaleri(){
+  if(GALERI_HATA){
+    return '<div class="kart hata"><b>Galeri açılamadı.</b><div class="not">'
+      + kacar(GALERI_HATA)+'</div></div>';
+  }
+  if(!GALERI){ galeriYukle(); return '<div class="yukleniyor">Galeri yükleniyor…</div>'; }
+  const gruplar = Array.isArray(GALERI.gruplar) ? GALERI.gruplar : [];
+  const toplam = gruplar.reduce((t, g) => t + (g.dosyalar || []).length, 0);
+  let h = '<div class="kart"><h2>Galeri · '+sayi(toplam)+' dosya</h2>'
+    + '<div class="not">Dosyalar R2 arşivinde ve herkese açık değildir; '
+    + 'her açılış girişinizi gerektirir.</div></div>';
+  if(!toplam){
+    h += '<div class="kart uyari"><b>Arşivde henüz onaylı içerik yok.</b>'
+      + '<div class="not">Onayladığınız görsel ve videolar arşive yazıldıkça '
+      + 'burada görünür. Boş olmasını dolu göstermiyorum.</div></div>';
+  }
+  for(const g of gruplar){
+    const d = g.dosyalar || [];
+    if(g.hata){
+      h += '<div class="kart hata"><b>'+kacar(g.ad)+'</b><div class="not">'
+        + kacar(g.hata)+'</div></div>'; continue;
+    }
+    if(!d.length) continue;
+    h += '<div class="oda">'+kacar(g.ad)+' · '+sayi(d.length)+'</div><div class="galeri">';
+    for(const f of d){
+      const tip = String(f.tip || "");
+      const yol = MEDYA_YOL(f.anahtar);
+      const ad = f.anahtar.split("/").pop();
+      h += '<button class="gkart" data-medya="'+kacar(f.anahtar)+'" data-tip="'+kacar(tip)+'">';
+      if(tip.startsWith("image/")){
+        h += '<img loading="lazy" src="'+kacar(yol)+'" alt="'+kacar(ad)+'">';
+      } else if(tip.startsWith("video/")){
+        h += '<span class="gikon">▶</span>';
+      } else if(tip.startsWith("audio/")){
+        h += '<span class="gikon">🔊</span>';
+      } else {
+        h += '<span class="gikon">📄</span>';
+      }
+      h += '<span class="gad">'+kacar(ad)+'</span>'
+        + '<span class="gnot">'+(f.bayt != null ? boyut(f.bayt) : "")+'</span></button>';
+    }
+    h += '</div>';
+  }
+  return h;
+}
+
+function boyut(b){
+  const n = Number(b); if(!Number.isFinite(n)) return "";
+  if(n < 1024) return n + " B";
+  if(n < 1024*1024) return (n/1024).toFixed(0) + " KB";
+  return (n/1024/1024).toFixed(1) + " MB";
+}
+
+/* Dosyayi tam ekran ac: gorsel buyur, video oynar, ses calar, indirme baglantisi verir. */
+function medyaAc(anahtar, tip){
+  const yol = MEDYA_YOL(anahtar);
+  const ad = anahtar.split("/").pop();
+  let h = '<h2 style="margin:0 0 10px">'+kacar(ad)+'</h2>';
+  if(String(tip).startsWith("image/")){
+    h += '<img class="tamGorsel" src="'+kacar(yol)+'" alt="'+kacar(ad)+'">';
+  } else if(String(tip).startsWith("video/")){
+    /* playsinline: iPhone videoyu tam ekrana zorlamasin. */
+    h += '<video class="tamGorsel" src="'+kacar(yol)+'" controls playsinline preload="metadata"></video>';
+  } else if(String(tip).startsWith("audio/")){
+    h += '<audio style="width:100%" src="'+kacar(yol)+'" controls preload="metadata"></audio>'
+      + '<div class="not" style="margin-top:8px">Türkçe seslendirme. Telefonun sesini açın.</div>';
+  } else {
+    h += '<div class="not">Bu dosya türü önizlenemiyor; indirip açabilirsiniz.</div>';
+  }
+  h += '<a class="indirBtn" href="'+kacar(yol)+'?indir=1" download>Dosyayı indir</a>'
+    + '<div class="not" style="margin-top:10px">Arşiv yolu: '+kacar(anahtar)+'</div>';
+  $("#altIcerik").innerHTML = h;
+  $("#perde").dataset.acik = "1"; $("#altsayfa").dataset.acik = "1";
+}
+
+/* Gorev sonucunu OKUNABILIR goster. Mehmet Bey 19.12'de ayrintili ve
+   okunabilir bicim istedi: ic ice nesneler satir satir acilir. */
+function gorevAc(id){
+  const g = (VERI.ofis && VERI.ofis.gorevler || []).find((x) => x.id === id);
+  if(!g){ return; }
+  let h = '<h2 style="margin:0 0 4px">'+kacar(g.baslik || g.id)+'</h2>'
+    + '<div class="not">'+kacar(g.personelAd || g.personel || "")+' · '+saat(g.tarih)+'</div>'
+    + '<div class="sat" style="margin-top:10px"><span>Durum</span>'
+    + rozet({durum: g.durum === "tamamlandi" ? "iyi" : g.durum === "hata" ? "kotu" : "bekle",
+             yazi: g.durum})+'</div>';
+  if(g.cikti != null){
+    h += '<div class="oda">Sonuç</div>' + dallandir(g.cikti, 0);
+  } else {
+    h += '<div class="not" style="margin-top:10px">Bu görevin sonuç alanı boş. '
+      + 'Boş sonucu tamamlanmış gibi göstermiyorum.</div>';
+  }
+  $("#altIcerik").innerHTML = h;
+  $("#perde").dataset.acik = "1"; $("#altsayfa").dataset.acik = "1";
+}
+
+/* Ic ice nesneyi okunabilir satirlara acar. Derinlik siniri: sonsuz dongu olmasin. */
+function dallandir(v, derinlik){
+  if(derinlik > 4) return '<div class="not">…</div>';
+  if(v === null || v === undefined) return '<div class="not">—</div>';
+  if(typeof v !== "object"){
+    return '<div class="dal">'+kacar(String(v))+'</div>';
+  }
+  if(Array.isArray(v)){
+    if(!v.length) return '<div class="not">(boş)</div>';
+    let h = "";
+    for(const x of v.slice(0, 40)) h += dallandir(x, derinlik+1);
+    if(v.length > 40) h += '<div class="not">… '+(v.length-40)+' kayıt daha</div>';
+    return h;
+  }
+  let h = "";
+  for(const [ad, deger] of Object.entries(v)){
+    if(deger && typeof deger === "object"){
+      h += '<div class="dalAd">'+kacar(ad)+'</div>'
+        + '<div style="padding-left:10px">'+dallandir(deger, derinlik+1)+'</div>';
+    } else {
+      h += '<div class="sat"><span>'+kacar(ad)+'</span><b style="text-align:right;max-width:62%">'
+        + kacar(String(deger))+'</b></div>';
+    }
+  }
+  return h;
+}
+
 /* ---- ÇİZ ---- */
 function ciz(){
   if(!VERI){ return; }
   const ciziciler = { ozet:ekranOzet, ofis:ekranOfis, gorevler:ekranGorevler,
-                      pazaryeri:ekranPazaryeri, islem:ekranIslem, sistem:ekranSistem };
+                      pazaryeri:ekranPazaryeri, islem:ekranIslem, galeri:ekranGaleri,
+                      sistem:ekranSistem };
   $("#govde").innerHTML = (ciziciler[EKRAN] || ekranOzet)();
   for(const d of document.querySelectorAll("#menu button")){
     d.setAttribute("aria-selected", String(d.dataset.ekran === EKRAN));
@@ -657,11 +880,27 @@ document.addEventListener("submit", async (e) => {
 });
 document.addEventListener("click", (e) => {
   const sek = e.target.closest("#menu button");
-  if(sek){ EKRAN = sek.dataset.ekran; ciz(); window.scrollTo(0,0); return; }
+  if(sek){
+    EKRAN = sek.dataset.ekran; ciz(); window.scrollTo(0,0);
+    if(EKRAN === "galeri" && !GALERI) galeriYukle();
+    return;
+  }
   const suz = e.target.closest("[data-suzgec]");
   if(suz){ GOREV_SUZGEC = suz.dataset.suzgec; ciz(); return; }
+  /* SVG icindeki data-kisi de calissin: closest SVG ogelerinde de gecerlidir. */
   const kisi = e.target.closest("[data-kisi]");
   if(kisi){ kisiAc(kisi.dataset.kisi); return; }
+  /* Kat planinda odaya dokunma: o odanin personel listesine kaydir. */
+  const oda = e.target.closest("[data-oda]");
+  if(oda){
+    const hedef = document.querySelector('[data-odaliste="' + oda.dataset.oda + '"]');
+    if(hedef) hedef.scrollIntoView({ behavior:"smooth", block:"start" });
+    return;
+  }
+  const medya = e.target.closest("[data-medya]");
+  if(medya){ medyaAc(medya.dataset.medya, medya.dataset.tip || ""); return; }
+  const gorev = e.target.closest("[data-gorev]");
+  if(gorev){ gorevAc(gorev.dataset.gorev); return; }
   if(e.target.closest("#kapatDugme") || e.target.id === "perde"){ kisiKapat(); }
 });
 
@@ -752,6 +991,26 @@ self.addEventListener("fetch",e=>{
   }).catch(()=>caches.match(e.request).then(v=>v||caches.match("/uygulama/"))));
 });`;
 
+/* Galeriden sunulan önekler. MEDYA_IZINLI_ONEKLER'in ALT KÜMESİDİR:
+   ürün fotoğrafları (2.885 dosya) galeriye konmaz, onlar üretim malzemesidir.
+   Bu listeyi genişletmek Mehmet Bey'in onayını gerektirir. */
+export const GALERI_ONEKLERI = [
+  "onayli-reklamlar/gorsel/",
+  "onayli-reklamlar/video/",
+  "kurumsal/logolar/",
+  "kurumsal/bekobot/",
+  "kurumsal/tasarim-referanslari/",
+  "raporlar/",
+];
+export const GALERI_ADLARI = {
+  "onayli-reklamlar/gorsel/": "Onaylı görseller",
+  "onayli-reklamlar/video/": "Onaylı videolar ve seslendirmeler",
+  "kurumsal/logolar/": "Logolar",
+  "kurumsal/bekobot/": "BekoBOT",
+  "kurumsal/tasarim-referanslari/": "Tasarım referansları",
+  "raporlar/": "Raporlar",
+};
+
 /* ---------------------------------------------------------------- *
  * YÖNLENDİRME
  * ---------------------------------------------------------------- */
@@ -799,6 +1058,127 @@ export async function uygulamaIstegi(istek, env, durumOku) {
     // rol adına göre karar vermeye kalkmasın.
     delete profil.rol;
     return Response.json(profil, { headers: basliklar });
+  }
+
+  /* ---- GALERİ UCU: ÜRETİLEN İÇERİĞİN LİSTESİ ----
+     19.12.2026'da eklendi. Mehmet Bey tasarım galerisini, Reels izlemeyi ve
+     Türkçe seslendirme dinlemeyi telefondan istedi. Hepsi R2'deki nesnelere
+     erişmeyi gerektiriyor; R2 herkese açık DEĞİLDİR ve öyle de kalacak.
+     Çözüm: Access arkasında, SALT OKUNUR, önek beyaz listeli bir uç.
+     Bu uç R2'ye YAZMAZ ve SİLMEZ — medya.js'te yazma ucu zaten yoktur. */
+  if (yol === "galeri") {
+    if (istek.method !== "GET") {
+      return Response.json({ hata: "Bu uç yalnızca okur." }, { status: 405 });
+    }
+    const k = await accessDogrula(istek, env);
+    if (!k.gecerli) {
+      return Response.json({ hata: "yetkisiz", sebep: k.sebep }, { status: k.kod });
+    }
+    if (!env.MEDYA) {
+      return Response.json({ hata: "R2 baglamasi yok", gruplar: [] },
+                           { status: 503, headers: basliklar });
+    }
+    const istenenOnek = String(u.searchParams.get("onek") || "").trim();
+    const gruplar = [];
+    for (const onek of GALERI_ONEKLERI) {
+      if (istenenOnek && onek !== istenenOnek) continue;
+      try {
+        const r = await medyaListe(env, { onek, adet: 200 });
+        const dosyalar = (r.nesneler || r.objects || r.liste || []).map((o) => ({
+          anahtar: o.anahtar || o.key,
+          bayt: o.bayt ?? o.size ?? null,
+          yuklenme: o.yuklenme || o.uploaded || null,
+          tip: medyaTip(o.anahtar || o.key || ""),
+        }));
+        /* En yeni önce: üretilen içerik kronolojik okunur. */
+        dosyalar.sort((a, b) => String(b.yuklenme || "").localeCompare(String(a.yuklenme || "")));
+        gruplar.push({ onek, ad: GALERI_ADLARI[onek] || onek, adet: dosyalar.length, dosyalar });
+      } catch (e) {
+        gruplar.push({ onek, ad: GALERI_ADLARI[onek] || onek, hata: String(e && e.message || e).slice(0, 160), dosyalar: [] });
+      }
+    }
+    return Response.json({
+      gruplar,
+      not: "R2 SALT OKUNUR. Bu uc yazmaz ve silmez. Dosyalar herkese acik DEGILDIR; "
+         + "her istek Cloudflare Access girisi gerektirir.",
+    }, { headers: basliklar });
+  }
+
+  /* ---- MEDYA AKIŞ UCU: GÖRSEL, VİDEO VE SES ----
+     /uygulama/medya/<anahtar>. Access zorunlu. Yalnızca beyaz listedeki
+     önekler. Range destekli: video ve ses telefonda ancak böyle oynar.
+     İndirme için ?indir=1 — tarayıcı dosyayı kaydeder.
+     DİKKAT: Bu uç R2'yi herkese AÇMAZ. r2.dev yoktur, imzalı genel bağlantı
+     üretilmez, önbellek herkese açık değildir (private). */
+  if (yol.startsWith("medya/")) {
+    if (istek.method !== "GET" && istek.method !== "HEAD") {
+      return Response.json({ hata: "Bu uç yalnızca okur." }, { status: 405 });
+    }
+    const k = await accessDogrula(istek, env);
+    if (!k.gecerli) {
+      return Response.json({ hata: "yetkisiz", sebep: k.sebep }, { status: k.kod });
+    }
+    if (!env.MEDYA) return Response.json({ hata: "R2 baglamasi yok" }, { status: 503 });
+
+    let anahtar;
+    try { anahtar = decodeURIComponent(yol.slice("medya/".length)); }
+    catch { return Response.json({ hata: "anahtar cozulemedi" }, { status: 400 }); }
+
+    /* Yol gezinmesi ve gizli dosya: medyaAnahtarDenetle zaten reddeder, ama
+       burada da kesiyoruz ki hata mesajı R2'ye hiç gitmesin. */
+    if (!anahtar || anahtar.includes("..") || anahtar.startsWith("/") || anahtar.length > 400) {
+      return Response.json({ hata: "gecersiz anahtar" }, { status: 400 });
+    }
+    if (!GALERI_ONEKLERI.some((o) => anahtar.startsWith(o))) {
+      return Response.json({
+        hata: "Bu onek galeriden sunulmuyor",
+        izinliOnekler: GALERI_ONEKLERI,
+      }, { status: 403 });
+    }
+
+    const aralik = istek.headers.get("range");
+    let nesne;
+    try {
+      if (aralik) {
+        const m = /^bytes=(\d*)-(\d*)$/.exec(aralik.trim());
+        if (!m) return new Response("Gecersiz Range", { status: 416 });
+        const bas = m[1] === "" ? null : Number(m[1]);
+        const son = m[2] === "" ? null : Number(m[2]);
+        const secenek = bas === null
+          ? { suffix: son }
+          : { offset: bas, ...(son !== null ? { length: son - bas + 1 } : {}) };
+        nesne = await env.MEDYA.get(anahtar, { range: secenek });
+      } else {
+        nesne = await env.MEDYA.get(anahtar);
+      }
+    } catch (e) {
+      return Response.json({ hata: "R2 okunamadi", sebep: String(e && e.message || e).slice(0, 160) }, { status: 502 });
+    }
+    if (!nesne) return Response.json({ hata: "bulunamadi", anahtar }, { status: 404 });
+
+    const ad = anahtar.split("/").pop() || "dosya";
+    const h = new Headers({
+      "content-type": medyaTip(anahtar),
+      /* private: herkese acik onbellege ASLA girmez. */
+      "cache-control": "private, max-age=3600",
+      "x-content-type-options": "nosniff",
+      "accept-ranges": "bytes",
+      "content-disposition": (u.searchParams.get("indir") === "1" ? "attachment" : "inline")
+        + `; filename="${ad.replace(/["\\]/g, "")}"`,
+    });
+    if (istek.method === "HEAD") {
+      h.set("content-length", String(nesne.size ?? 0));
+      return new Response(null, { status: 200, headers: h });
+    }
+    if (aralik && nesne.range) {
+      const bas = nesne.range.offset ?? 0;
+      const uzunluk = nesne.range.length ?? 0;
+      h.set("content-length", String(uzunluk));
+      h.set("content-range", `bytes ${bas}-${bas + uzunluk - 1}/${nesne.size}`);
+      return new Response(nesne.body, { status: 206, headers: h });
+    }
+    h.set("content-length", String(nesne.size ?? 0));
+    return new Response(nesne.body, { status: 200, headers: h });
   }
 
   /* ---- VERİ UCU: SALT OKUNUR, ACCESS ZORUNLU ---- */
