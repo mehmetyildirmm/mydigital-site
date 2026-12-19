@@ -206,13 +206,16 @@ export async function mobilOzetOku(env) {
   try { kayit = await env.DURUM.get(KOPRU_ANAHTARI, { type: "json" }); } catch { kayit = null; }
   if (!kayit || !kayit.veri) return { yok: true, sebep: "panel anlik goruntusu olusturulmadi" };
   const yasDk = Math.floor((Date.now() - new Date(kayit.yazilma).getTime()) / 60000);
+  /* Kopru SAATLIK kosar. Bayatlik esigi 95 dakika: ucuncu tur kacirilinca
+     uyarir. 19.12'de 4 saat/3 saat ayari iki guncelleme ARASINDA bayat
+     gosteriyordu; Mehmet Bey hakli olarak tutarsizligi bildirdi. */
   return {
     ...kayit.veri,
     guncellemeZamani: kayit.yazilma,
     yasDakika: yasDk,
     /* Eski kayit ANLIK CALISMA gibi gosterilmez: arayuz bu bayrakla uyarir. */
-    bayat: yasDk > 180,
-    bayatUyarisi: yasDk > 180
+    bayat: yasDk > 95,
+    bayatUyarisi: yasDk > 95
       ? `Personel verisi ${yasDk} dakikadir guncellenmedi. Anlik calisma durumu DEGILDIR.`
       : null,
   };

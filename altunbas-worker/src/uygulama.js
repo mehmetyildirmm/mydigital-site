@@ -1,5 +1,6 @@
 import { hbCanliYapilandirildi, hbYapilandirildi } from "./hepsiburada.js";
 import { mobilOzetOku } from "./kopru.js";
+import { islemAl, kuyrukOku, ISLEM_TURLERI } from "./islem.js";
 import { rolBul, kullaniciProfili } from "./roller.js";
 /**
  * ALTUNBAŞ AI OFFICE — MOBİL UYGULAMA UCU (PWA)
@@ -783,6 +784,45 @@ export async function uygulamaIstegi(istek, env, durumOku) {
       kapsam: "Trendyol kanali. Net kar hesaplanmaz: alis maliyeti, kargo ve reklam gideri sistemde yok.",
       not: "Musteri adi, telefonu ve adresi bu uctan DONMEZ."
     }, { headers: basliklar });
+  }
+
+  /* ---- İŞLEM UCU: GÖREV VERME VE İÇERİK ONAYI ----
+     Mehmet Bey 19.12.2026 onayı. Veri köprüsünden AYRIDIR; köprüyü genel
+     amaçlı yazma kapısına ÇEVİRMEZ. Access zorunlu, rol kontrolü SUNUCUDA,
+     tekrar gönderim koruması ve denetim izi var. Ticari işlem türü YOKTUR. */
+  if (yol === "islem") {
+    const k = await accessDogrula(istek, env);
+    if (!k.gecerli) {
+      return Response.json({ hata: "yetkisiz", sebep: k.sebep },
+        { status: k.kod, headers: basliklar });
+    }
+    const r = await rolBul(env, k.eposta);
+    const profil = kullaniciProfili(r.rol, r.ad);
+    const rolBilgisi = { rol: r.rol, yetkiler: profil.yetkiler || [] };
+
+    if (istek.method === "GET") {
+      const kuyruk = await kuyrukOku(env);
+      return Response.json({
+        ...kuyruk,
+        yetkileriniz: rolBilgisi.yetkiler,
+        yapabilecekleriniz: Object.entries(ISLEM_TURLERI)
+          .filter(([, t]) => rolBilgisi.yetkiler.includes(t.yetki))
+          .map(([kod, t]) => ({ kod, ad: t.ad })),
+      }, { headers: basliklar });
+    }
+    if (istek.method !== "POST") {
+      return Response.json({ hata: "Yalnızca GET ve POST." },
+        { status: 405, headers: basliklar });
+    }
+    let govde = null;
+    try { govde = await istek.json(); }
+    catch { return Response.json({ hata: "gövde JSON olmalı" },
+      { status: 400, headers: basliklar }); }
+
+    const sonuc = await islemAl(env, { eposta: k.eposta }, rolBilgisi, govde);
+    const kod = sonuc.kod || (sonuc.hata ? 400 : 200);
+    delete sonuc.kod;
+    return Response.json(sonuc, { status: kod, headers: basliklar });
   }
 
   return new Response("bulunamadı", { status: 404, headers: basliklar });
