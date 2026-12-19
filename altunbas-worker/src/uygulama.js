@@ -1,4 +1,5 @@
 import { hbCanliYapilandirildi, hbYapilandirildi } from "./hepsiburada.js";
+import { mobilOzetOku } from "./kopru.js";
 import { rolBul, kullaniciProfili } from "./roller.js";
 /**
  * ALTUNBAŞ AI OFFICE — MOBİL UYGULAMA UCU (PWA)
@@ -382,7 +383,17 @@ function ekranOfis(){
   const odaAd = { makam:"Genel Müdürlük", pazaryeri:"Pazaryerleri", operasyon:"Operasyon",
     pazarlama:"Pazarlama ve Tasarım", musteri:"Müşteri Hizmetleri", uretim:"Üretim Stüdyosu",
     analiz:"Analiz", destek:"Destek", denetim:"Denetim", diger:"Diğer" };
-  let h = '<div class="kart"><h2>2D Ofis · '+sayi(kisiler.length)+' personel</h2>'
+  let h = "";
+  /* ESKI KAYIT ANLIK CALISMA GIBI GOSTERILMEZ. */
+  if(o.bayat && o.bayatUyarisi){
+    h += '<div class="kart hata"><b>Veri güncel değil.</b><div class="not">'
+      + kacar(o.bayatUyarisi)+'</div></div>';
+  }
+  h += '<div class="kart"><h2>2D Ofis · '+sayi(kisiler.length)+' personel</h2>'
+    + '<div class="sat"><span>Son veri güncellemesi</span><b>'+saat(o.guncellemeZamani)+'</b></div>'
+    + '<div class="sat"><span>Tazelik</span>'
+    + rozet({durum: o.bayat ? "kotu" : (o.yasDakika != null && o.yasDakika <= 60 ? "iyi" : "bekle"),
+             yazi: o.yasDakika != null ? o.yasDakika + " dk önce" : "bilinmiyor"})+'</div>'
     + '<div class="sat"><span>Bugün çalışan</span><b>'+sayi(o.bugunCalisan)+'</b></div>'
     + '<div class="sat"><span>Kendi görevi olan</span><b>'+sayi(o.kendiGoreviOlan)+'</b></div>'
     + '<div class="sat"><span>Bilgisayara bağlı</span><b>'+sayi(o.bilgisayaraBagli)+'</b></div>'
@@ -765,7 +776,9 @@ export async function uygulamaIstegi(istek, env, durumOku) {
       bildirimler: Array.isArray(d.bildirimler) ? d.bildirimler.slice(0, 8) : [],
       /* OFIS VE OTOMASYON: panel anlik goruntusu. Kopru gorevi yazmadiysa BOS
          gelir ve arayuz "henuz aktarilmadi" der. SAHTE PERSONEL DURUMU URETMEZ. */
-      ofis: d.mobilOfis || {},
+      /* OFIS: kopruden gelir. Yoksa arayuz "henuz aktarilmadi" der.
+         Bayatsa bayatUyarisi ile gelir ve arayuz ANLIK CALISMA gibi gostermez. */
+      ofis: await mobilOzetOku(env),
       otomasyon: d.mobilOtomasyon || {},
       kapsam: "Trendyol kanali. Net kar hesaplanmaz: alis maliyeti, kargo ve reklam gideri sistemde yok.",
       not: "Musteri adi, telefonu ve adresi bu uctan DONMEZ."
