@@ -37,3 +37,11 @@ bucket_name = "altunbas-uretim"
 [vars]
 # Burada sadece gizli olmayan ayarlar durabilir.
 SURUM = "1.0.0"
+
+# ---- CLOUDFLARE ACCESS (19.12.2026) ----
+# Bu iki deger SIR DEGILDIR: AUD uygulamanin herkese acik kimligidir ve jetonun
+# icinde zaten gorunur; takim alani giris sayfasinin adresidir. Sir olmadiklari
+# icin Secret degil, yapilandirma degeri olarak durur.
+# Korunan yol YALNIZCA /uygulama*'dir: MCP ucu, cron ve web sitesi etkilenmez.
+ACCESS_AUD = "e8d50a0b3694cb8c6bcb57ee022c36a1138c2cc841ef1e7c2b635a4bb99cf124"
+ACCESS_TEAM = "dik-dere-0149.cloudflareaccess.com"

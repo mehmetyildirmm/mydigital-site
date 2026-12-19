@@ -127,6 +127,30 @@ export async function rolBul(env, eposta) {
     return { rol: null, sebep: "Rol defteri okunamadı." };
   }
   if (!kayit) {
+    /* ---- TEK SEFERLİK İLK KURULUM ----
+       Henüz HİÇ rol kaydı yoksa, Access'ten geçen ilk kişi e-ticaret müdürü
+       olarak kaydedilir. Gerekçe: Access politikası zaten yalnızca Mehmet Bey'in
+       adresine açıktır, yani buraya ulaşan kişi odur.
+
+       Bu kapı KENDİNİ KAPATIR: ilk kayıt yazıldıktan sonra "hiç kayıt yok"
+       koşulu bir daha sağlanmaz ve sonraki kullanıcılar rol kaydı olmadan
+       giremez. Verilen rol "eticaret"tir; altyapıya yazma yetkisi olan
+       "teknik" rolü bu yolla ASLA verilmez. E-postalar koda gömülmez. */
+    const ilk = await ilkKurulumMu(env);
+    if (ilk) {
+      const yeni = {
+        rol: "eticaret", ad: null,
+        kaynak: "ilk-kurulum",
+        olusturma: new Date().toISOString(),
+        not: "Access'ten geçen ilk kullanıcı. Rolü değiştirmek için bu kaydı güncelleyin.",
+      };
+      try {
+        await env.DURUM.put(anahtar, JSON.stringify(yeni));
+      } catch {
+        return { rol: null, sebep: "İlk kurulum kaydı yazılamadı." };
+      }
+      return { rol: "eticaret", ad: null, ilkKurulum: true };
+    }
     return { rol: null, sebep: "Bu hesap için tanımlı rol yok. Yöneticinizden erişim isteyin." };
   }
   if (kayit.durum === "askida") {
@@ -137,6 +161,20 @@ export async function rolBul(env, eposta) {
     return { rol: null, sebep: "Tanımsız rol." };
   }
   return { rol: kayit.rol, ad: kayit.ad || null };
+}
+
+/**
+ * Hiç rol kaydı var mı? İlk kurulum kapısı yalnızca HİÇ YOKKEN açıktır.
+ * Tek bir kayıt bile varsa false döner ve kapı bir daha açılmaz.
+ */
+export async function ilkKurulumMu(env) {
+  if (!env.DURUM || typeof env.DURUM.list !== "function") return false;
+  try {
+    const liste = await env.DURUM.list({ prefix: "rol/", limit: 1 });
+    return !!liste && Array.isArray(liste.keys) && liste.keys.length === 0;
+  } catch {
+    return false;   /* Okunamıyorsa KAPALI düş: yetki verme. */
+  }
 }
 
 /** Rolün bir yetkisi var mı? */

@@ -18,6 +18,14 @@ import { rolBul, kullaniciProfili } from "./roller.js";
  * Cf-Access-Jwt-Assertion başlığından gelir. İstemci hiçbir sır taşımaz.
  */
 
+/** ACCESS_TEAM degerini tam alan adina cevirir. Her iki bicimi de kabul eder. */
+export function accessTakimAlani(env) {
+  const ham = String(env.ACCESS_TEAM || "").trim().toLowerCase()
+    .replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  if (!ham) return "";
+  return ham.endsWith(".cloudflareaccess.com") ? ham : `${ham}.cloudflareaccess.com`;
+}
+
 const JWKS_ONBELLEK = { anahtar: null, zaman: 0 };
 const JWKS_OMUR_MS = 60 * 60 * 1000;   /* 1 saat */
 
@@ -37,7 +45,10 @@ async function jwksAl(env) {
   if (JWKS_ONBELLEK.anahtar && simdi - JWKS_ONBELLEK.zaman < JWKS_OMUR_MS) {
     return JWKS_ONBELLEK.anahtar;
   }
-  const url = `https://${env.ACCESS_TEAM}.cloudflareaccess.com/cdn-cgi/access/certs`;
+  // ACCESS_TEAM iki bicimde verilebilir: yalnizca takim adi ("dik-dere-0149")
+  // veya tam alan adi ("dik-dere-0149.cloudflareaccess.com"). Ikisini de kabul et;
+  // aksi halde adres .cloudflareaccess.com.cloudflareaccess.com olur ve JWKS alinamaz.
+  const url = `https://${accessTakimAlani(env)}/cdn-cgi/access/certs`;
   const y = await fetch(url);
   if (!y.ok) throw new Error(`JWKS alınamadı: HTTP ${y.status}`);
   const veri = await y.json();
@@ -99,7 +110,16 @@ export async function accessDogrula(istek, env) {
     return { gecerli: false, kod: 401, sebep: "Jeton başka bir uygulama için üretilmiş." };
   }
   const simdi = Math.floor(Date.now() / 1000);
-  if (govde.exp && govde.exp < simdi) return { gecerli: false, kod: 401, sebep: "Jeton süresi dolmuş." };
+  /* iss: jeton BİZİM Access takımımızdan mı geliyor? Başka bir Cloudflare
+     takımının ürettiği jeton, aud tutsa bile kabul EDİLMEZ. */
+  const beklenenIss = `https://${accessTakimAlani(env)}`;
+  if (!govde.iss || govde.iss.replace(/\/$/, "") !== beklenenIss) {
+    return { gecerli: false, kod: 401, sebep: "Jeton başka bir Access takımından." };
+  }
+
+  /* exp ZORUNLUDUR: süresiz jeton kabul edilmez. */
+  if (!govde.exp) return { gecerli: false, kod: 401, sebep: "Jetonda son kullanma yok." };
+  if (govde.exp < simdi) return { gecerli: false, kod: 401, sebep: "Jeton süresi dolmuş." };
   if (govde.nbf && govde.nbf > simdi + 60) return { gecerli: false, kod: 401, sebep: "Jeton henüz geçerli değil." };
 
   return { gecerli: true, eposta: govde.email || null };
