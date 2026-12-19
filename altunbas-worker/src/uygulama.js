@@ -45,8 +45,8 @@ async function jwksAl(env) {
   if (JWKS_ONBELLEK.anahtar && simdi - JWKS_ONBELLEK.zaman < JWKS_OMUR_MS) {
     return JWKS_ONBELLEK.anahtar;
   }
-  // ACCESS_TEAM iki bicimde verilebilir: yalnizca takim adi ("dik-dere-0149")
-  // veya tam alan adi ("dik-dere-0149.cloudflareaccess.com"). Ikisini de kabul et;
+  // ACCESS_TEAM iki bicimde verilebilir: yalnizca takim adi ("ornek-takim")
+  // veya tam alan adi ("ornek-takim.cloudflareaccess.com"). Ikisini de kabul et;
   // aksi halde adres .cloudflareaccess.com.cloudflareaccess.com olur ve JWKS alinamaz.
   const url = `https://${accessTakimAlani(env)}/cdn-cgi/access/certs`;
   const y = await fetch(url);

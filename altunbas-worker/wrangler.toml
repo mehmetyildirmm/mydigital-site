@@ -44,4 +44,10 @@ SURUM = "1.0.0"
 # icin Secret degil, yapilandirma degeri olarak durur.
 # Korunan yol YALNIZCA /uygulama*'dir: MCP ucu, cron ve web sitesi etkilenmez.
 ACCESS_AUD = "e8d50a0b3694cb8c6bcb57ee022c36a1138c2cc841ef1e7c2b635a4bb99cf124"
-ACCESS_TEAM = "dik-dere-0149.cloudflareaccess.com"
+# 19.12.2026 DUZELTME: takim alani "dik-dere-0149" olarak verilmisti, ama
+# gercek giris sayfasi steep-brook-0149.cloudflareaccess.com. Tarayiciyla
+# dogrulandi: /uygulama/profil bu adrese yonlendiriyor ve sayfa
+# "Log in to ALTUNBAS AI OFFICE" diyor. Yanlis takimla issuer denetimi her
+# gecerli jetonu "baska Access takimindan" diye REDDEDERDI ve JWKS anahtarlari
+# yanlis adresten cekilirdi.
+ACCESS_TEAM = "steep-brook-0149.cloudflareaccess.com"
