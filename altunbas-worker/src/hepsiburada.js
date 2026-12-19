@@ -529,6 +529,22 @@ export async function hbTestSiparisiOlustur(env, { govde, onay } = {}) {
     };
   }
 
+  /* 19.12.2026 — KESIN KAPATMA. Mehmet Bey: "Geçici POST yetkisini yeniden açma.
+     Yeni test siparişi oluşturma." Gecici SIT yetkisi 18.12'de kaldirildi, ama bu
+     fonksiyondaki POST yolu kodda duruyordu ve yalnizca onay:true bayragina
+     bagliydi. Bir bayrak, bir talimat kadar guclu degildir: yol kapatildi.
+     Kod denetlenebilir kalsin diye silinmedi, ERISILMEZ yapildi.
+     Yeniden acmak Mehmet Bey'in acik ve yazili onayini gerektirir. */
+  return {
+    durum: 0, kuruCalistirma: true, gonderilmedi: true,
+    hata: "SIT test siparisi olusturma KAPALI",
+    not: "Mehmet Bey 18.12.2026'da gecici POST yetkisinin kaldirilmasini istedi ve "
+       + "yeniden acilmamasini talimatlandirdi. Bu yol onay bayragiyla acilamaz.",
+    gonderilecekti: { yontem: "POST", url: hbMaskele(url, merchantId),
+                      kalemSayisi: denetim.kalemSayisi, boyut: denetim.boyut },
+    ortam: "SIT STUB — canli ortam DEGILDIR",
+  };
+  /* eslint-disable no-unreachable */
   let y;
   try {
     y = await fetch(url, {
@@ -792,9 +808,49 @@ export async function hbCanliSiparisler(env, args = {}) {
   const limit = hbSayi(args.limit, 50, 200);
   const offset = hbSayi(args.offset, 0, 100000);
   let url = `${HB_CANLI_OMS}/orders/merchantid/${mid}?offset=${offset}&limit=${limit}`;
-  const tarih = /^\d{4}-\d{2}-\d{2}/;
-  if (args.baslangic && tarih.test(args.baslangic)) url += `&beginDate=${args.baslangic}`;
-  if (args.bitis && tarih.test(args.bitis)) url += `&endDate=${args.bitis}`;
+  /* 19.12.2026 DUZELTME — HTTP 400'un gercek sebebi buydu.
+     Hepsiburada /orders ucu SADE "YYYY-MM-DD" bicimini REDDEDIYOR (400).
+     Kabul ettigi bicim bosluklu olandir: "YYYY-MM-DD HH:mm" (olculdu, 200 dondu).
+     Onceki surum sade tarihi oldugu gibi gonderiyordu; Genel Mudur 19.12'de
+     12.12-19.12 araligini sorunca 400 aldi ve HB gunluk cirosu OLCULEMEDI.
+     Artik sade tarih gun sinirlarina genisletiliyor: baslangic 00:00, bitis 23:59.
+     Saat verilmisse oldugu gibi birakilir. */
+  const sadeTarih = /^\d{4}-\d{2}-\d{2}$/;
+  const tarihSaatli = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/;
+  /* Bicim dogru olsa da tarih TAKVIMCE var olmayabilir: "2026-13-45" bicime uyar.
+     Boyle bir degeri sunucuya gondermek bos yere 400 uretir; burada keselim. */
+  const takvimdeVarMi = (y, a, g) => {
+    const t = new Date(Date.UTC(y, a - 1, g));
+    return t.getUTCFullYear() === y && t.getUTCMonth() === a - 1 && t.getUTCDate() === g;
+  };
+  const hbTarih = (deger, gunSonuMu) => {
+    const d = String(deger || "").trim();
+    const sade = sadeTarih.test(d), saatli = tarihSaatli.test(d);
+    if (!sade && !saatli) return null;
+    const [y, a, g] = d.slice(0, 10).split("-").map(Number);
+    if (!takvimdeVarMi(y, a, g)) return null;
+    if (saatli) {
+      const [sa, dk] = d.slice(11, 16).split(":").map(Number);
+      if (sa > 23 || dk > 59) return null;
+      return d.replace("T", " ").slice(0, 16);
+    }
+    return d + (gunSonuMu ? " 23:59" : " 00:00");
+  };
+  const bas = hbTarih(args.baslangic, false);
+  const bit = hbTarih(args.bitis, true);
+  if (args.baslangic && !bas) {
+    return { hata: `Gecersiz baslangic tarihi: ${String(args.baslangic).slice(0, 40)}`,
+             httpDurum: null, veri: null,
+             not: "Beklenen bicim: YYYY-MM-DD veya YYYY-MM-DD HH:mm" };
+  }
+  if (args.bitis && !bit) {
+    return { hata: `Gecersiz bitis tarihi: ${String(args.bitis).slice(0, 40)}`,
+             httpDurum: null, veri: null,
+             not: "Beklenen bicim: YYYY-MM-DD veya YYYY-MM-DD HH:mm" };
+  }
+  /* encodeURIComponent: bosluk %20 olur. Kapi URL ile cozup bosluklu hali geri alir. */
+  if (bas) url += `&beginDate=${encodeURIComponent(bas)}`;
+  if (bit) url += `&endDate=${encodeURIComponent(bit)}`;
   let r;
   try {
     r = await hbCanliGet(env, url);
@@ -811,7 +867,9 @@ export async function hbCanliSiparisler(env, args = {}) {
     return { hata: `Hepsiburada HTTP ${r.durum}`, httpDurum: r.durum, veri: null,
              not: r.durum === 403 ? "Entegratore bu servis icin yetki verilmemis olabilir."
                 : r.durum === 404 ? "Uc bu magaza icin yok."
-                : r.durum === 401 ? "Kimlik kabul edilmedi." : null };
+                : r.durum === 401 ? "Kimlik kabul edilmedi."
+                : r.durum === 400 ? "Tarih araligi veya parametre kabul edilmedi. Gonderilen bicim 'YYYY-MM-DD HH:mm'. Aralik cok genis olabilir; 24 saatlik dilimlerle dene."
+                : null };
   }
   return {
     kaynak: "Hepsiburada CANLI /orders (salt okunur)",
@@ -819,6 +877,7 @@ export async function hbCanliSiparisler(env, args = {}) {
     kayitSayisi: Array.isArray(r.veri) ? r.veri.length
       : (Array.isArray(r.veri?.items) ? r.veri.items.length : null),
     veri: hbKisiselAyikla(r.veri),
+    gonderilenTarih: { beginDate: bas, endDate: bit },
     not: "Musteri adi, telefonu ve adresi bu yanittan CIKARILMISTIR.",
   };
 }
