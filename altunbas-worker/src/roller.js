@@ -127,29 +127,17 @@ export async function rolBul(env, eposta) {
     return { rol: null, sebep: "Rol defteri okunamadı." };
   }
   if (!kayit) {
-    /* ---- TEK SEFERLİK İLK KURULUM ----
-       Henüz HİÇ rol kaydı yoksa, Access'ten geçen ilk kişi e-ticaret müdürü
-       olarak kaydedilir. Gerekçe: Access politikası zaten yalnızca Mehmet Bey'in
-       adresine açıktır, yani buraya ulaşan kişi odur.
+    /* ---- SAHIP E-POSTASI ----
+       Mehmet Bey 19.12.2026: "Ilk giris yapan kisiye otomatik yonetici rolu
+       verme. Yonetici rolunu yalnizca benim dogrulanmis e-posta adresime ozel
+       olarak tanimla. E-posta adresimi herkese acik GitHub deposuna yazma."
 
-       Bu kapı KENDİNİ KAPATIR: ilk kayıt yazıldıktan sonra "hiç kayıt yok"
-       koşulu bir daha sağlanmaz ve sonraki kullanıcılar rol kaydı olmadan
-       giremez. Verilen rol "eticaret"tir; altyapıya yazma yetkisi olan
-       "teknik" rolü bu yolla ASLA verilmez. E-postalar koda gömülmez. */
-    const ilk = await ilkKurulumMu(env);
-    if (ilk) {
-      const yeni = {
-        rol: "eticaret", ad: null,
-        kaynak: "ilk-kurulum",
-        olusturma: new Date().toISOString(),
-        not: "Access'ten geçen ilk kullanıcı. Rolü değiştirmek için bu kaydı güncelleyin.",
-      };
-      try {
-        await env.DURUM.put(anahtar, JSON.stringify(yeni));
-      } catch {
-        return { rol: null, sebep: "İlk kurulum kaydı yazılamadı." };
-      }
-      return { rol: "eticaret", ad: null, ilkKurulum: true };
+       Bu yuzden adres KODDA DEGIL, Worker Secret'inda durur. Depo herkese
+       aciktir (GitHub Pages yayinda), bu nedenle wrangler.toml da olmaz.
+       Secret yoksa KIMSE rol almaz: varsayilan REDDET. */
+    const sahip = String(env.SAHIP_EPOSTA || "").trim().toLowerCase();
+    if (sahip && esitSabitZaman(sahip, eposta)) {
+      return { rol: "eticaret", ad: null, kaynak: "sahip-epostasi" };
     }
     return { rol: null, sebep: "Bu hesap için tanımlı rol yok. Yöneticinizden erişim isteyin." };
   }
@@ -164,17 +152,16 @@ export async function rolBul(env, eposta) {
 }
 
 /**
- * Hiç rol kaydı var mı? İlk kurulum kapısı yalnızca HİÇ YOKKEN açıktır.
- * Tek bir kayıt bile varsa false döner ve kapı bir daha açılmaz.
+ * İki metni SABİT ZAMANDA karşılaştırır. Adresin kendisi Secret olduğu için,
+ * yanıt süresinden harf harf tahmin edilmesini engeller.
  */
-export async function ilkKurulumMu(env) {
-  if (!env.DURUM || typeof env.DURUM.list !== "function") return false;
-  try {
-    const liste = await env.DURUM.list({ prefix: "rol/", limit: 1 });
-    return !!liste && Array.isArray(liste.keys) && liste.keys.length === 0;
-  } catch {
-    return false;   /* Okunamıyorsa KAPALI düş: yetki verme. */
-  }
+export function esitSabitZaman(a, b) {
+  const x = String(a == null ? "" : a);
+  const y = String(b == null ? "" : b);
+  if (x.length !== y.length) return false;
+  let fark = 0;
+  for (let i = 0; i < x.length; i++) fark |= x.charCodeAt(i) ^ y.charCodeAt(i);
+  return fark === 0 && x.length > 0;
 }
 
 /** Rolün bir yetkisi var mı? */
