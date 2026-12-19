@@ -1,3 +1,4 @@
+import { hbCanliYapilandirildi, hbYapilandirildi } from "./hepsiburada.js";
 import { rolBul, kullaniciProfili } from "./roller.js";
 /**
  * ALTUNBAŞ AI OFFICE — MOBİL UYGULAMA UCU (PWA)
@@ -175,126 +176,428 @@ const PWA_HTML = `<!DOCTYPE html>
 <html lang="tr"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>ALTUNBAŞ AI OFFICE</title>
-<link rel="manifest" href="./manifest.webmanifest">
-<meta name="theme-color" content="#0B1B33">
+<meta name="theme-color" content="#0b1b2b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Altunbaş AI">
-<link rel="apple-touch-icon" href="./simge-180.png">
+<meta name="apple-mobile-web-app-title" content="ALTUNBAŞ AI">
+<link rel="manifest" href="/uygulama/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/uygulama/simge-180.png">
+<title>ALTUNBAŞ AI OFFICE</title>
 <style>
-:root{--mavi:#0A4DBE;--lacivert:#0B1B33;--metin:#101828;--soluk:#5A6A8A;--cizgi:#DCE3EE;
- --tamam:#1E9E63;--hata:#D43A3A;--onay:#D98A00}
-*{box-sizing:border-box}
-body{margin:0;background:#EEF1F7;color:var(--metin);
- font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
- padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-header{background:linear-gradient(90deg,#06306F,var(--mavi));color:#fff;padding:14px 16px}
-header h1{margin:0;font-size:15px;letter-spacing:.5px}
-header .alt{font-size:11.5px;opacity:.82;margin-top:2px}
-main{padding:12px}
-.kart{background:#fff;border:1px solid var(--cizgi);border-radius:12px;padding:13px;margin-bottom:10px}
-.kart h2{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--soluk)}
-.sat{display:flex;justify-content:space-between;align-items:baseline;padding:5px 0;
- border-bottom:1px solid #F0F3F8;font-size:13.5px}
+:root{
+  --lacivert:#0b1b2b; --lacivert2:#13293f; --mavi:#1f7ae0; --mavi-acik:#4da3ff;
+  --kart:#ffffff; --zemin:#eef2f7; --metin:#16222e; --soluk:#5b6b7c;
+  --iyi:#0f9d58; --bekle:#e8a33d; --kotu:#d93025; --cizgi:#dde4ec;
+  --ust: env(safe-area-inset-top); --alt: env(safe-area-inset-bottom);
+}
+@media (prefers-color-scheme: dark){
+  :root{ --kart:#16202b; --zemin:#0b1118; --metin:#e8eef5; --soluk:#9fb0c0; --cizgi:#243141; }
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--zemin);color:var(--metin);
+  font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  overscroll-behavior-y:none}
+header{position:sticky;top:0;z-index:20;background:var(--lacivert);color:#fff;
+  padding:calc(10px + var(--ust)) 16px 10px}
+header h1{margin:0;font-size:17px;font-weight:650;letter-spacing:.2px}
+header .alt{font-size:12px;opacity:.78;margin-top:2px}
+main{padding:12px 12px calc(76px + var(--alt))}
+.kart{background:var(--kart);border:1px solid var(--cizgi);border-radius:14px;
+  padding:14px;margin-bottom:12px}
+.kart h2{margin:0 0 10px;font-size:14px;font-weight:650;color:var(--soluk);
+  text-transform:uppercase;letter-spacing:.6px}
+.sat{display:flex;justify-content:space-between;align-items:center;gap:10px;
+  padding:9px 0;border-bottom:1px solid var(--cizgi)}
 .sat:last-child{border-bottom:0}
-.sat b{font-variant-numeric:tabular-nums}
-.rozet{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:600}
-.iyi{background:#E6F6EE;color:var(--tamam)}.kotu{background:#FDECEC;color:var(--hata)}
-.bekle{background:#FDF3E2;color:var(--onay)}
-.not{font-size:11px;color:var(--soluk);line-height:1.5;margin-top:8px}
-.yukleniyor{text-align:center;padding:26px;color:var(--soluk);font-size:13px}
-.hata{background:#FDECEC;border-color:#F3C9C9;color:#8A2222}
-.salt{background:#FFF8E6;border:1px solid #F0DFB0;color:#7A5A12;border-radius:10px;
- padding:9px 11px;font-size:11.5px;margin-bottom:10px;line-height:1.5}
+.sat span{color:var(--soluk);font-size:14px}
+.sat b{font-size:15px;font-variant-numeric:tabular-nums}
+.buyuk{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+.rozet{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;
+  font-weight:650;letter-spacing:.3px}
+.r-iyi{background:rgba(15,157,88,.14);color:var(--iyi)}
+.r-bekle{background:rgba(232,163,61,.16);color:var(--bekle)}
+.r-kotu{background:rgba(217,48,37,.14);color:var(--kotu)}
+.r-notr{background:rgba(91,107,124,.14);color:var(--soluk)}
+.not{color:var(--soluk);font-size:12.5px;margin-top:8px;line-height:1.45}
+.hata{border-color:var(--kotu)}
+.uyari{background:rgba(232,163,61,.1);border-color:var(--bekle)}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;
+  background:var(--kart);border-top:1px solid var(--cizgi);
+  padding-bottom:var(--alt)}
+nav button{flex:1;background:none;border:0;color:var(--soluk);font:inherit;
+  font-size:10.5px;padding:8px 2px 7px;display:flex;flex-direction:column;
+  align-items:center;gap:3px;cursor:pointer;min-height:54px}
+nav button .ikon{font-size:19px;line-height:1}
+nav button[aria-selected="true"]{color:var(--mavi)}
+/* 2D OFİS IZGARASI */
+.ofis{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+@media (min-width:430px){.ofis{grid-template-columns:repeat(3,1fr)}}
+.kisi{background:var(--kart);border:1px solid var(--cizgi);border-radius:12px;
+  padding:11px;text-align:left;font:inherit;color:inherit;cursor:pointer;
+  display:flex;flex-direction:column;gap:5px;min-height:92px}
+.kisi:active{transform:scale(.985)}
+.kisi .ad{font-size:13px;font-weight:650;line-height:1.25}
+.kisi .unvan{font-size:11px;color:var(--soluk);line-height:1.3}
+.kisi .durum{margin-top:auto;display:flex;align-items:center;gap:5px;font-size:11px}
+.nokta{width:8px;height:8px;border-radius:50%;flex:none}
+.n-iyi{background:var(--iyi)} .n-bekle{background:var(--bekle)}
+.n-kotu{background:var(--kotu)} .n-notr{background:var(--soluk)}
+.oda{font-size:11px;color:var(--soluk);font-weight:650;text-transform:uppercase;
+  letter-spacing:.5px;margin:14px 0 7px}
+/* GÖREV LİSTESİ */
+.gorev{background:var(--kart);border:1px solid var(--cizgi);border-radius:12px;
+  padding:12px;margin-bottom:9px}
+.gorev .bas{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.gorev .baslik{font-size:14px;font-weight:600;line-height:1.3}
+.gorev .meta{font-size:11.5px;color:var(--soluk);margin-top:5px}
+.suzgec{display:flex;gap:7px;overflow-x:auto;padding:2px 0 10px;
+  -webkit-overflow-scrolling:touch}
+.suzgec button{flex:none;background:var(--kart);border:1px solid var(--cizgi);
+  border-radius:999px;padding:7px 13px;font:inherit;font-size:13px;
+  color:var(--soluk);cursor:pointer}
+.suzgec button[aria-pressed="true"]{background:var(--mavi);color:#fff;
+  border-color:var(--mavi)}
+/* ALT SAYFA (personel kartı) */
+.perde{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:40;display:none}
+.perde[data-acik="1"]{display:block}
+.sayfa{position:fixed;left:0;right:0;bottom:0;z-index:41;background:var(--kart);
+  border-radius:18px 18px 0 0;padding:16px 16px calc(18px + var(--alt));
+  max-height:86vh;overflow-y:auto;transform:translateY(100%);
+  transition:transform .22s ease;-webkit-overflow-scrolling:touch}
+.sayfa[data-acik="1"]{transform:translateY(0)}
+.tutamak{width:38px;height:4px;border-radius:2px;background:var(--cizgi);
+  margin:0 auto 12px}
+.kapat{position:absolute;right:14px;top:12px;background:none;border:0;
+  font-size:22px;color:var(--soluk);cursor:pointer;padding:4px 8px}
+.yukleniyor{text-align:center;color:var(--soluk);padding:28px 10px;font-size:14px}
+.bos{text-align:center;color:var(--soluk);padding:22px 10px;font-size:13.5px}
+a.ind{color:var(--mavi);text-decoration:none;font-weight:600}
 </style></head><body>
-<header><h1>ALTUNBAŞ AI OFFICE</h1><div class="alt" id="kim">kimlik doğrulanıyor…</div></header>
-<main>
-<div class="salt" id="yetkiNotu"><b>Bu sürüm yalnızca okur.</b>
-Görev verme, onaylama, fiyat ve stok değişikliği bu ekranda HENÜZ UYGULANMADI.
-Bu bir rol kısıtı değildir; yetkileriniz aşağıda görünür.</div>
-<div id="icerik" class="yukleniyor">Veri alınıyor…</div>
-</main>
+<header>
+  <h1>ALTUNBAŞ AI OFFICE</h1>
+  <div class="alt" id="kim">kimlik doğrulanıyor…</div>
+</header>
+<main id="govde"><div class="yukleniyor">Veri alınıyor…</div></main>
+<nav id="menu" role="tablist">
+  <button role="tab" data-ekran="ozet" aria-selected="true"><span class="ikon">📊</span>Özet</button>
+  <button role="tab" data-ekran="ofis" aria-selected="false"><span class="ikon">🏢</span>Ofis</button>
+  <button role="tab" data-ekran="gorevler" aria-selected="false"><span class="ikon">✓</span>Görevler</button>
+  <button role="tab" data-ekran="pazaryeri" aria-selected="false"><span class="ikon">🛒</span>Pazaryeri</button>
+  <button role="tab" data-ekran="sistem" aria-selected="false"><span class="ikon">⚙️</span>Sistem</button>
+</nav>
+<div class="perde" id="perde"></div>
+<div class="sayfa" id="altsayfa" role="dialog" aria-modal="true">
+  <div class="tutamak"></div><button class="kapat" id="kapatDugme">×</button>
+  <div id="altIcerik"></div>
+</div>
 <script>
-/* Bu dosyada HİÇBİR anahtar, jeton veya parola YOKTUR.
-   Kimlik, Cloudflare Access'in tarayıcıya verdiği çerezle taşınır ve
-   doğrulamayı SUNUCU yapar. İstemci sır taşımaz. */
+"use strict";
 const $ = (s) => document.querySelector(s);
-function rozet(d){ return d==="ok"||d===true ? '<span class="rozet iyi">iyi</span>'
-  : d==="bekliyor" ? '<span class="rozet bekle">bekliyor</span>'
-  : '<span class="rozet kotu">sorun</span>'; }
+let VERI = null, PROFIL = null, EKRAN = "ozet", GOREV_SUZGEC = "bekliyor";
+
+/* ---- TÜRKÇE BİÇİMLENDİRME ---- */
+const PARA = new Intl.NumberFormat("tr-TR", { style:"currency", currency:"TRY",
+  minimumFractionDigits:2, maximumFractionDigits:2 });
+const SAYI = new Intl.NumberFormat("tr-TR");
+function para(v){ const n = Number(v); return Number.isFinite(n) ? PARA.format(n) : "—"; }
+function sayi(v){ const n = Number(v); return Number.isFinite(n) ? SAYI.format(n) : "—"; }
+/* Tarihler Türkiye saatinde gösterilir. Sunucu UTC gönderir. */
+function saat(iso){
+  if(!iso) return "—";
+  const t = new Date(iso); if(Number.isNaN(t.getTime())) return "—";
+  return new Intl.DateTimeFormat("tr-TR", { timeZone:"Europe/Istanbul",
+    day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" }).format(t);
+}
+function gecenSure(iso){
+  if(!iso) return "";
+  const t = new Date(iso); if(Number.isNaN(t.getTime())) return "";
+  const dk = Math.floor((Date.now() - t.getTime())/60000);
+  if(dk < 1) return "az önce";
+  if(dk < 60) return dk + " dk önce";
+  const sa = Math.floor(dk/60);
+  if(sa < 24) return sa + " saat önce";
+  return Math.floor(sa/24) + " gün önce";
+}
+function kacar(s){ return String(s == null ? "" : s)
+  .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+  .replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
+
+/* ---- ROZET: sunucu artık açık durum kodu gönderiyor ---- */
+function rozet(d){
+  const s = (d && d.durum) || d;
+  const yazi = (d && d.yazi) || s;
+  if(s === "iyi" || s === "ok" || s === true) return '<span class="rozet r-iyi">'+kacar(yazi)+'</span>';
+  if(s === "bekle" || s === "bekliyor")       return '<span class="rozet r-bekle">'+kacar(yazi)+'</span>';
+  if(s === "kotu")                            return '<span class="rozet r-kotu">'+kacar(yazi)+'</span>';
+  return '<span class="rozet r-notr">'+kacar(yazi || "bilinmiyor")+'</span>';
+}
+function nokta(s){
+  const k = s === "iyi" ? "n-iyi" : s === "bekle" ? "n-bekle" : s === "kotu" ? "n-kotu" : "n-notr";
+  return '<span class="nokta '+k+'"></span>';
+}
+
+/* ---- EKRANLAR ---- */
+function ekranOzet(){
+  const b = VERI.bugun || {}, s = VERI.sistem || {}, o = VERI.ofis || {};
+  const bil = Array.isArray(VERI.bildirimler) ? VERI.bildirimler : [];
+  let h = '<div class="kart"><h2>Bugün · '+kacar(b.gun || "-")+'</h2>'
+    + '<div class="buyuk">'+para(b.brutCiro)+'</div>'
+    + '<div class="not">Brüt ciro. '+kacar(VERI.kapsam || "")+'</div>'
+    + '<div class="sat"><span>Sipariş</span><b>'+sayi(b.siparisAdedi)+'</b></div>'
+    + '<div class="sat"><span>Paket</span><b>'+sayi(b.paketAdedi)+'</b></div>'
+    + '<div class="sat"><span>İptal</span><b>'+para(b.iptalTutari)+'</b></div>'
+    + '<div class="sat"><span>İade</span><b>'+para(b.iadeTutari)+'</b></div>'
+    + '</div>';
+  h += '<div class="kart"><h2>Bekleyen iş</h2>'
+    + '<div class="sat"><span>Kargoya verilmemiş</span><b>'+sayi(s.kargoyaVerilmemis)+'</b></div>'
+    + '<div class="sat"><span>Faturasız</span><b>'+sayi(s.faturasiz)+'</b></div>'
+    + '<div class="sat"><span>Bekleyen soru</span><b>'+sayi(s.bekleyenSoru)+'</b></div>'
+    + '<div class="sat"><span>Kritik stok</span><b>'+sayi(s.kritikStok)+'</b></div>'
+    + '<div class="sat"><span>Bekleyen görev</span><b>'+sayi(o.bekleyenGorev)+'</b></div>'
+    + '<div class="sat"><span>Onay bekleyen</span><b>'+sayi(o.onayBekleyen)+'</b></div>'
+    + '</div>';
+  if(bil.length){
+    h += '<div class="kart"><h2>Kritik bildirimler</h2>';
+    for(const x of bil.slice(0,6)){
+      h += '<div class="sat"><span style="flex:1">'+kacar(x.metin)+'<div class="not" style="margin-top:3px">'
+        + saat(x.zaman)+' · '+gecenSure(x.zaman)+'</div></span>'
+        + rozet({durum: x.onem === "onemli" ? "bekle" : "notr", yazi: x.onem === "onemli" ? "önemli" : "bilgi"})
+        + '</div>';
+    }
+    h += '</div>';
+  }
+  return h;
+}
+
+function ekranOfis(){
+  const o = VERI.ofis || {}, kisiler = Array.isArray(o.personel) ? o.personel : [];
+  if(!kisiler.length){
+    return '<div class="kart uyari"><b>Personel verisi henüz aktarılmadı.</b>'
+      + '<div class="not">Panel anlık görüntüsü oluşturulmadı. Köprü görevi çalıştığında '
+      + '20 personel gerçek çalışma kayıtlarıyla burada görünecek. '
+      + 'Sahte personel durumu göstermiyorum.</div></div>';
+  }
+  const odalar = {};
+  for(const k of kisiler){ (odalar[k.ekip || "diger"] ||= []).push(k); }
+  const odaAd = { makam:"Genel Müdürlük", pazaryeri:"Pazaryerleri", operasyon:"Operasyon",
+    pazarlama:"Pazarlama ve Tasarım", musteri:"Müşteri Hizmetleri", uretim:"Üretim Stüdyosu",
+    analiz:"Analiz", destek:"Destek", denetim:"Denetim", diger:"Diğer" };
+  let h = '<div class="kart"><h2>2D Ofis · '+sayi(kisiler.length)+' personel</h2>'
+    + '<div class="sat"><span>Bugün çalışan</span><b>'+sayi(o.bugunCalisan)+'</b></div>'
+    + '<div class="sat"><span>Kendi görevi olan</span><b>'+sayi(o.kendiGoreviOlan)+'</b></div>'
+    + '<div class="sat"><span>Bilgisayara bağlı</span><b>'+sayi(o.bilgisayaraBagli)+'</b></div>'
+    + '<div class="not">Noktalar gerçek çalışma kaydından gelir: yeşil bugün çalıştı, '
+    + 'sarı kaydı eski, gri kayıt yok.</div></div>';
+  for(const [ekip, liste] of Object.entries(odalar)){
+    h += '<div class="oda">'+kacar(odaAd[ekip] || ekip)+'</div><div class="ofis">';
+    for(const k of liste){
+      h += '<button class="kisi" data-kisi="'+kacar(k.kod)+'">'
+        + '<span class="ad">'+kacar(k.unvan || k.kod)+'</span>'
+        + '<span class="unvan">'+kacar(k.sonGorev || "görev kaydı yok")+'</span>'
+        + '<span class="durum">'+nokta(k.durum)+kacar(k.durumYazi || "")+'</span>'
+        + '</button>';
+    }
+    h += '</div>';
+  }
+  return h;
+}
+
+function ekranGorevler(){
+  const o = VERI.ofis || {}, hepsi = Array.isArray(o.gorevler) ? o.gorevler : [];
+  const sayac = o.gorevSayaci || {};
+  let h = '<div class="suzgec">';
+  for(const [k, ad] of [["bekliyor","Bekleyen"],["onay","Onay bekleyen"],
+                        ["calisiyor","Çalışıyor"],["tamamlandi","Tamamlanan"],["hata","Hata"]]){
+    h += '<button data-suzgec="'+k+'" aria-pressed="'+(GOREV_SUZGEC===k)+'">'
+      + ad + ' ('+sayi(sayac[k] || 0)+')</button>';
+  }
+  h += '</div>';
+  const liste = hepsi.filter(g => g.durum === GOREV_SUZGEC);
+  if(!hepsi.length){
+    return h + '<div class="kart uyari"><b>Görev verisi henüz aktarılmadı.</b>'
+      + '<div class="not">Panel anlık görüntüsü oluşturulmadı.</div></div>';
+  }
+  if(!liste.length) return h + '<div class="bos">Bu durumda görev yok.</div>';
+  for(const g of liste.slice(0,40)){
+    h += '<div class="gorev"><div class="bas">'
+      + '<div style="flex:1"><div class="baslik">'+kacar(g.baslik || g.id)+'</div>'
+      + '<div class="meta">'+kacar(g.personelAd || g.personel || "—")
+      + (g.tarih ? ' · '+saat(g.tarih) : '') + '</div></div>'
+      + rozet({durum: g.durum === "tamamlandi" ? "iyi" : g.durum === "hata" ? "kotu" : "bekle",
+               yazi: g.durum}) + '</div></div>';
+  }
+  return h;
+}
+
+function ekranPazaryeri(){
+  const p = VERI.pazaryeri || {};
+  const ty = p.trendyol || {}, hbC = p.hepsiburadaCanli || {}, hbS = p.hepsiburadaSit || {};
+  let h = '<div class="kart"><h2>Trendyol · canlı</h2>'
+    + '<div class="sat"><span>Bağlantı</span>'+rozet(ty.baglanti)+'</div>'
+    + '<div class="sat"><span>Ürün / varyant</span><b>'+sayi(ty.urun)+' / '+sayi(ty.varyant)+'</b></div>'
+    + '<div class="sat"><span>Buybox bizde</span><b>'+sayi(ty.buyboxBizde)+'</b></div>'
+    + '<div class="sat"><span>Açık iade</span><b>'+sayi(ty.acikIade)+'</b></div>'
+    + '<div class="sat"><span>Son kontrol</span><b>'+saat(ty.sonKontrol)+'</b></div>'
+    + '</div>';
+  h += '<div class="kart"><h2>Hepsiburada · CANLI</h2>'
+    + '<div class="sat"><span>Yapılandırma</span>'+rozet(hbC.baglanti)+'</div>'
+    + '<div class="sat"><span>İlan</span><b>'+sayi(hbC.ilan)+'</b></div>'
+    + '<div class="sat"><span>Doğrulanan servis</span><b>'+sayi(hbC.dogrulananServis)+'</b></div>'
+    + '<div class="not">'+kacar(hbC.not || "")+'</div></div>';
+  h += '<div class="kart"><h2>Hepsiburada · SIT (test)</h2>'
+    + '<div class="sat"><span>Yapılandırma</span>'+rozet(hbS.baglanti)+'</div>'
+    + '<div class="sat"><span>Servis testi</span><b>'+kacar(hbS.testOzeti || "—")+'</b></div>'
+    + '<div class="not">Test ortamıdır. Buradaki veri GERÇEK MAĞAZA VERİSİ DEĞİLDİR '
+    + 've canlı rakamlarla karıştırılmaz.</div></div>';
+  return h;
+}
+
+function ekranSistem(){
+  const s = VERI.sistem || {}, k = VERI.kota || {}, a = VERI.otomasyon || {};
+  let h = '<div class="kart"><h2>Sistem sağlığı</h2>'
+    + '<div class="sat"><span>Aktif hata</span>'
+    + rozet({durum: (s.aktifHata||0) === 0 ? "iyi" : "kotu",
+             yazi: (s.aktifHata||0) === 0 ? "hata yok" : s.aktifHata + " hata"})+'</div>'
+    + '<div class="sat"><span>Son kontrol</span><b>'+saat(s.sonKontrol)+'</b></div>'
+    + '<div class="sat"><span>Tazelik</span><b>'+kacar(gecenSure(s.sonKontrol) || "—")+'</b></div>'
+    + '<div class="sat"><span>Çözülen hata</span><b>'+sayi(s.cozulenHata)+'</b></div>'
+    + '</div>';
+  h += '<div class="kart"><h2>Kullanım limitleri</h2>'
+    + '<div class="sat"><span>KV yazma (günlük)</span><b>'+sayi(k.kvYazma)+' / '+sayi(k.kvSinir)+'</b></div>'
+    + '<div class="sat"><span>R2 depolama</span><b>%'+sayi(k.r2Yuzde)+'</b></div>'
+    + '<div class="sat"><span>Medya nesnesi</span><b>'+sayi(k.medyaNesne)+'</b></div>'
+    + '<div class="sat"><span>Arşiv bütünlüğü</span>'+rozet(k.butunluk)+'</div>'
+    + '<div class="not">Ücretli servis kullanılmıyor.</div></div>';
+  if(a.etkinGorev != null){
+    h += '<div class="kart"><h2>Otomasyon</h2>'
+      + '<div class="sat"><span>Etkin görev</span><b>'+sayi(a.etkinGorev)+'</b></div>'
+      + '<div class="sat"><span>Bulutta çalışan</span><b>'+sayi(a.bulutta)+'</b></div>'
+      + '<div class="sat"><span>Bilgisayara bağlı</span><b>'+sayi(a.bilgisayaraBagli)+'</b></div>'
+      + '<div class="not">Bilgisayara bağlı görevler bilgisayar kapalıyken ÇALIŞMAZ.</div></div>';
+  }
+  /* 19.12.2026: Ekran "salt okunur" yaziyordu ve bu bir ROL kisiti saniliyordu.
+     Gercek rolu ve yetkileri gosteriyoruz ki arayuzun siniri ile rolun siniri
+     karismasin. Uygulamanin yapamadigini yapabiliyormus gibi GOSTERMIYORUZ. */
+  if(PROFIL && PROFIL.girisVar){
+    const yet = Array.isArray(PROFIL.yetkiler) ? PROFIL.yetkiler : [];
+    const ekr = Array.isArray(PROFIL.ekranlar) ? PROFIL.ekranlar : [];
+    h += '<div class="kart" id="yetkiNotu"><h2>Yetkileriniz</h2>'
+      + '<div class="sat"><span>Rol</span><b>'+kacar(PROFIL.unvan || PROFIL.ad || "—")+'</b></div>'
+      + '<div class="sat"><span>Yetki sayısı</span><b>'+sayi(yet.length)+'</b></div>'
+      + (yet.length ? '<div class="not">'+yet.map(kacar).join(' · ')+'</div>' : '')
+      + (ekr.length ? '<div class="not">Açabileceğiniz ekranlar: '+ekr.map(kacar).join(' · ')+'</div>' : '')
+      + '<div class="not"><b>Bu sürüm yalnızca okur.</b> Görev verme ve onaylama '
+      + 'bu ekranda HENÜZ UYGULANMADI — bu bir rol kısıtı değildir. '
+      + 'Rolünüz bu işlemleri kapsıyor, eksik olan arayüz ve sunucu tarafı.</div></div>';
+  }
+  h += '<div class="kart"><h2>Bu sürümde olmayanlar</h2>'
+    + '<div class="not">Aşağıdakiler HENÜZ YAZILMADI. Çalışmayan düğme koymuyorum:'
+    + '<br>· 3D ofis görünümü'
+    + '<br>· Tasarım galerisi, Reels izleme, seslendirme dinleme'
+    + '<br>· Personele görev verme ve onay merkezi'
+    + '<br>Yetkileriniz bunları kapsıyor; eksik olan arayüz ve sunucu tarafı.</div></div>';
+  return h;
+}
+
+/* ---- PERSONEL KARTI ---- */
+function kisiAc(kod){
+  const o = VERI.ofis || {}, kisi = (o.personel || []).find(x => x.kod === kod);
+  if(!kisi) return;
+  const gorevler = (o.gorevler || []).filter(g => g.personel === kod);
+  let h = '<h2 style="margin:0 0 4px;font-size:18px">'+kacar(kisi.unvan || kod)+'</h2>'
+    + '<div class="not" style="margin:0 0 14px">'+kacar(kisi.gorevTanimi || "")+'</div>'
+    + '<div class="kart" style="margin:0 0 12px"><h2>Gerçek çalışma kaydı</h2>'
+    + '<div class="sat"><span>Durum</span>'+rozet({durum:kisi.durum, yazi:kisi.durumYazi})+'</div>'
+    + '<div class="sat"><span>Son görev</span><b style="text-align:right;font-size:13px">'
+    + kacar(kisi.sonGorev || "—")+'</b></div>'
+    + '<div class="sat"><span>Son çalışma</span><b>'+saat(kisi.sonCalisma)+'</b></div>'
+    + '<div class="sat"><span>Toplam kayıt</span><b>'+sayi(kisi.gorevKaydi)+'</b></div>'
+    + '<div class="sat"><span>Bugünkü kayıt</span><b>'+sayi(kisi.bugunku)+'</b></div>'
+    + '<div class="sat"><span>Çıktı üretilen</span><b>'+sayi(kisi.ciktili)+'</b></div>'
+    + '<div class="sat"><span>Kendi zamanlanmış görevi</span>'
+    + rozet({durum: kisi.kendiGorevi ? "iyi" : "kotu", yazi: kisi.kendiGorevi ? "var" : "yok"})+'</div>'
+    + (kisi.kendiGorevi ? '<div class="sat"><span>Çalışma saati</span><b>'+kacar(kisi.saat || "—")+'</b></div>' : '')
+    + '<div class="sat"><span>Nerede çalışır</span>'
+    + rozet({durum: kisi.bilgisayaraBagliMi ? "bekle" : "iyi",
+             yazi: kisi.bilgisayaraBagliMi ? "bilgisayara bağlı" : "bulut"})+'</div>'
+    + '</div>';
+  if(kisi.veriKaynaklari && kisi.veriKaynaklari.length){
+    h += '<div class="kart" style="margin:0 0 12px"><h2>Veri kaynakları</h2><div class="not">'
+      + kisi.veriKaynaklari.map(kacar).join(' · ')+'</div></div>';
+  }
+  h += '<div class="kart" style="margin:0"><h2>İşlem geçmişi ('+sayi(gorevler.length)+')</h2>';
+  if(!gorevler.length) h += '<div class="bos">Bu personel için görev kaydı yok.</div>';
+  else for(const g of gorevler.slice(0,15)){
+    h += '<div class="sat"><span style="flex:1">'+kacar(g.baslik || g.id)
+      + '<div class="not" style="margin-top:2px">'+saat(g.tarih)+'</div></span>'
+      + rozet({durum: g.durum === "tamamlandi" ? "iyi" : g.durum === "hata" ? "kotu" : "bekle",
+               yazi: g.durum})+'</div>';
+  }
+  h += '</div>';
+  $("#altIcerik").innerHTML = h;
+  $("#perde").dataset.acik = "1"; $("#altsayfa").dataset.acik = "1";
+}
+function kisiKapat(){ $("#perde").dataset.acik = "0"; $("#altsayfa").dataset.acik = "0"; }
+
+/* ---- ÇİZ ---- */
+function ciz(){
+  if(!VERI){ return; }
+  const ciziciler = { ozet:ekranOzet, ofis:ekranOfis, gorevler:ekranGorevler,
+                      pazaryeri:ekranPazaryeri, sistem:ekranSistem };
+  $("#govde").innerHTML = (ciziciler[EKRAN] || ekranOzet)();
+  for(const d of document.querySelectorAll("#menu button")){
+    d.setAttribute("aria-selected", String(d.dataset.ekran === EKRAN));
+  }
+}
+document.addEventListener("click", (e) => {
+  const sek = e.target.closest("#menu button");
+  if(sek){ EKRAN = sek.dataset.ekran; ciz(); window.scrollTo(0,0); return; }
+  const suz = e.target.closest("[data-suzgec]");
+  if(suz){ GOREV_SUZGEC = suz.dataset.suzgec; ciz(); return; }
+  const kisi = e.target.closest("[data-kisi]");
+  if(kisi){ kisiAc(kisi.dataset.kisi); return; }
+  if(e.target.closest("#kapatDugme") || e.target.id === "perde"){ kisiKapat(); }
+});
+
+/* ---- VERİ ---- */
 async function yukle(){
   try{
-    /* 19.12.2026 DUZELTME: burasi "./veri" idi. Sayfa /uygulama adresinde
-       (sonda egik cizgi YOK) acildiginda "./veri" -> "/veri" olarak cozuluyor,
-       yani Access kapsamindaki /uygulama/ yolunun DISINA cikiyordu. /veri
-       uygulama yonlendiricisine hic ulasmiyor, MCP jeton kapisina dusuyor ve
-       401 donuyordu; arayuz de bunu "Oturum dogrulanamadi" diye gosteriyordu.
-       Giris BASARILI oldugu halde panel acilmiyordu. MUTLAK yol kullaniyoruz. */
     const y = await fetch("/uygulama/veri", {credentials:"include", cache:"no-store"});
     if(y.status === 401 || y.status === 403){
-      $("#icerik").className = "kart hata";
-      $("#icerik").innerHTML = "<b>Oturum doğrulanamadı.</b><div class=not>" +
-        "Cloudflare Access oturumu yok veya süresi dolmuş. Sayfayı yenileyip tekrar giriş yapın.</div>";
+      $("#govde").innerHTML = '<div class="kart hata"><b>Oturum doğrulanamadı.</b>'
+        + '<div class="not">Cloudflare Access oturumu yok veya süresi dolmuş. '
+        + 'Sayfayı yenileyip tekrar giriş yapın.</div></div>';
       return;
     }
     if(y.status === 503){
       const h = await y.json().catch(()=>({}));
-      $("#icerik").className = "kart hata";
-      $("#icerik").innerHTML = "<b>Kimlik doğrulama henüz kurulmadı.</b><div class=not>" +
-        (h.sebep || "") + "<br>Kapı kapalı doğar: yapılandırma tamamlanmadan veri verilmez.</div>";
+      $("#govde").innerHTML = '<div class="kart hata"><b>Kimlik doğrulama kurulmadı.</b>'
+        + '<div class="not">'+kacar(h.sebep || "")+'</div></div>';
       return;
     }
     if(!y.ok) throw new Error("HTTP " + y.status);
-    const v = await y.json();
-    $("#kim").textContent = v.kullanici || "oturum açık";
-    /* 19.12.2026: Ekran "salt okunur" yazıyordu ve bu bir ROL kısıtı sanılıyordu.
-       Gerçek rolü ve yetkileri profil ucundan okuyup gösteriyoruz ki arayüzün
-       sınırı ile rolün sınırı karışmasın. */
-    fetch("/uygulama/profil", {credentials:"include", cache:"no-store"})
-      .then(p => p.ok ? p.json() : null)
-      .then(p => {
-        if(!p || !p.girisVar) return;
-        const yet = Array.isArray(p.yetkiler) ? p.yetkiler : [];
-        const ad = p.unvan || p.ad || "";
-        if(ad) $("#kim").textContent = (v.kullanici || "oturum açık") + " · " + ad;
-        if(yet.length){
-          $("#yetkiNotu").innerHTML =
-            "<b>Bu sürüm yalnızca okur.</b> Görev verme ve onaylama bu ekranda " +
-            "HENÜZ UYGULANMADI — rol kısıtı değildir." +
-            "<div class=not>Rolünüzün yetkileri: " + yet.join(" · ") + "</div>";
-        }
-      })
-      .catch(()=>{});
-    const b = v.bugun || {}, s = v.sistem || {};
-    $("#icerik").className = "";
-    $("#icerik").innerHTML =
-      '<div class="kart"><h2>Bugün · ' + (b.gun || "-") + '</h2>' +
-      '<div class="sat"><span>Sipariş</span><b>' + (b.siparisAdedi ?? "-") + '</b></div>' +
-      '<div class="sat"><span>Paket</span><b>' + (b.paketAdedi ?? "-") + '</b></div>' +
-      '<div class="sat"><span>Brüt ciro</span><b>' + (b.brutCiro ?? "-") + ' TL</b></div>' +
-      '<div class="sat"><span>İptal</span><b>' + (b.iptalTutari ?? "-") + ' TL</b></div>' +
-      '<div class="sat"><span>İade</span><b>' + (b.iadeTutari ?? "-") + ' TL</b></div>' +
-      '<div class="sat"><span>Net satış</span><b>' + (b.netSatis ?? "-") + ' TL</b></div>' +
-      '<div class="not">Tümü BRÜT CİRO ve sipariş tutarıdır. Net kâr DEĞİLDİR: alış maliyeti, ' +
-      'kargo ve reklam gideri sistemde yoktur.</div></div>' +
-      '<div class="kart"><h2>Sistem</h2>' +
-      '<div class="sat"><span>Trendyol</span>' + rozet(s.trendyol) + '</div>' +
-      '<div class="sat"><span>Hepsiburada (SIT)</span>' + rozet(s.hepsiburada) + '</div>' +
-      '<div class="sat"><span>Aktif hata</span><b>' + (s.aktifHata ?? "-") + '</b></div>' +
-      '<div class="sat"><span>Kritik stok</span><b>' + (s.kritikStok ?? "-") + '</b></div>' +
-      '<div class="sat"><span>Son kontrol</span><b>' + (s.sonKontrol || "-") + '</b></div>' +
-      '<div class="not">' + (v.kapsam || "") + '</div></div>';
-  }catch(h){
-    $("#icerik").className = "kart hata";
-    $("#icerik").innerHTML = "<b>Veri alınamadı.</b><div class=not>" + h.message +
-      "<br>Bağlantı yoksa eski veri GÖSTERİLMEZ.</div>";
+    VERI = await y.json();
+    $("#kim").textContent = VERI.kullanici || "oturum açık";
+    ciz();
+    const p = await fetch("/uygulama/profil", {credentials:"include", cache:"no-store"});
+    if(p.ok){
+      PROFIL = await p.json();
+      if(PROFIL && PROFIL.girisVar){
+        const ad = PROFIL.unvan || PROFIL.ad || "";
+        $("#kim").textContent = (VERI.kullanici || "oturum açık") + (ad ? " · " + ad : "");
+      }
+    }
+  }catch(err){
+    $("#govde").innerHTML = '<div class="kart hata"><b>Veri alınamadı.</b>'
+      + '<div class="not">'+kacar(err.message)+'</div></div>';
   }
 }
 yukle();
+document.addEventListener("visibilitychange", () => {
+  if(document.visibilityState === "visible") yukle();
+});
 if("serviceWorker" in navigator){
-  navigator.serviceWorker.register("./sw.js", {scope:"./"})
-    .catch(function(h){ console.info("[pwa] service worker:", h && h.message); });
+  navigator.serviceWorker.register("/uygulama/sw.js").catch(()=>{});
 }
 </script></body></html>`;
 
@@ -390,23 +693,82 @@ export async function uygulamaIstegi(istek, env, durumOku) {
     }
     const d = await durumOku();
     const b = d.bugun || {};
+    const aktifHata = (d.hatalar && d.hatalar.aktif) ? d.hatalar.aktif.length : 0;
+
+    /* ---- DURUM KODLARI (19.12.2026 DUZELTME) ----
+       Eskiden d.trendyolDurum ve d.hbDurum okunuyordu. Bu alanlar KV'ye HIC
+       YAZILMIYOR, yani undefined geliyordu; arayuzun rozeti tanimadigi degeri
+       "sorun" sayiyordu. Aktif hata 0 iken ekranda "sorun" yazmasinin sebebi
+       buydu. Artik durum GERCEK veriden turetiliyor: veri tazeligi + aktif hata.
+       Canli her sayfa aciliista aga cikmaz; maliyet ve limit icin boyle. */
+    const sonKontrol = d.sonKontrol || null;
+    const yasDk = sonKontrol
+      ? Math.floor((Date.now() - new Date(sonKontrol).getTime()) / 60000) : null;
+    const tyDurum = aktifHata > 0 ? { durum: "kotu", yazi: aktifHata + " aktif hata" }
+      : yasDk === null ? { durum: "notr", yazi: "kontrol yok" }
+      : yasDk <= 10 ? { durum: "iyi", yazi: "bagli" }
+      : yasDk <= 60 ? { durum: "bekle", yazi: yasDk + " dk gecikme" }
+      : { durum: "kotu", yazi: "veri bayat" };
+
+    const hbCanliVar = hbCanliYapilandirildi(env);
+    const hbSitVar = hbYapilandirildi(env);
+
     return Response.json({
       kullanici: k.eposta,
       yetki: "SALT OKUNUR",
+      sunucuZamani: new Date().toISOString(),
       bugun: {
         gun: b.gun, siparisAdedi: b.siparisAdedi, paketAdedi: b.paketAdedi,
         brutCiro: b.brutCiro, iptalTutari: b.iptalTutari,
         iadeTutari: b.iadeTutari, netSatis: b.netSatis
       },
       sistem: {
-        trendyol: d.trendyolDurum || "bilinmiyor",
-        hepsiburada: d.hbDurum || "bilinmiyor",
-        aktifHata: (d.hatalar && d.hatalar.aktif) ? d.hatalar.aktif.length : 0,
-        kritikStok: d.stokKritik ?? null,
-        sonKontrol: d.sonKontrol || null
+        aktifHata,
+        cozulenHata: (d.hatalar && d.hatalar.cozulen) ? d.hatalar.cozulen.length : 0,
+        kritikStok: d.stokAz ?? null,
+        kargoyaVerilmemis: d.kargoyaVerilmemis ?? null,
+        faturasiz: d.faturasiz ?? null,
+        bekleyenSoru: d.cevapsizSoru ?? null,
+        sonKontrol
       },
-      kapsam: "Trendyol kanalı. Net kâr hesaplanmaz: alış maliyeti, kargo ve reklam gideri sistemde yok.",
-      not: "Müşteri adı, telefonu ve adresi bu uçtan DÖNMEZ."
+      /* CANLI VE SIT AYRI — karistirilmaz. */
+      pazaryeri: {
+        trendyol: {
+          baglanti: tyDurum,
+          urun: d.urunToplam ?? null, varyant: d.varyantToplam ?? null,
+          buyboxBizde: d.buyboxBizde ?? null,
+          acikIade: d.acikIade ?? null,
+          sonKontrol
+        },
+        hepsiburadaCanli: {
+          baglanti: hbCanliVar ? { durum: "iyi", yazi: "yapilandirildi" }
+                               : { durum: "kotu", yazi: "yapilandirilmadi" },
+          ilan: d.hbCanliIlan ?? null,
+          dogrulananServis: d.hbCanliDogrulananServis ?? null,
+          not: hbCanliVar
+            ? "Canli magaza verisi. Servislerin tek tek canli dogrulamasi panelde tutulur."
+            : "Canli kimlikler tanimli degil."
+        },
+        hepsiburadaSit: {
+          baglanti: hbSitVar ? { durum: "iyi", yazi: "yapilandirildi" }
+                             : { durum: "notr", yazi: "yapilandirilmadi" },
+          testOzeti: d.hbSitOzet ?? null
+        }
+      },
+      kota: {
+        kvYazma: d.kvYazma ?? null, kvSinir: 1000,
+        r2Yuzde: d.r2Yuzde ?? null, medyaNesne: d.medyaNesne ?? null,
+        butunluk: d.medyaButunluk === true ? { durum: "iyi", yazi: "dogrulandi" }
+                : d.medyaButunluk === false ? { durum: "kotu", yazi: "uyusmuyor" }
+                : { durum: "notr", yazi: "olculmedi" }
+      },
+      bildirimler: Array.isArray(d.bildirimler) ? d.bildirimler.slice(0, 8) : [],
+      /* OFIS VE OTOMASYON: panel anlik goruntusu. Kopru gorevi yazmadiysa BOS
+         gelir ve arayuz "henuz aktarilmadi" der. SAHTE PERSONEL DURUMU URETMEZ. */
+      ofis: d.mobilOfis || {},
+      otomasyon: d.mobilOtomasyon || {},
+      kapsam: "Trendyol kanali. Net kar hesaplanmaz: alis maliyeti, kargo ve reklam gideri sistemde yok.",
+      not: "Musteri adi, telefonu ve adresi bu uctan DONMEZ."
     }, { headers: basliklar });
   }
 
