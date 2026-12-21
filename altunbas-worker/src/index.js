@@ -27,6 +27,7 @@ import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
   hbCanliPaketler, hbCanliPaketDetay, hbCanliSiparisDetay,
 } from "./hepsiburada.js";
 import { uygulamaIstegi, accessTakimAlani } from "./uygulama.js";
+import { firsatYaz, firsatOku, firsatRet } from "./firsatlar.js";
 import { mobilOzetYaz } from "./kopru.js";
 import { kuyrukOku, kuyrukIsle } from "./islem.js";
 import { uretimIstegi, uretimOtoDenetim, uretimBiletUret } from "./uretim.js";
@@ -547,7 +548,7 @@ async function saglik(env) {
        gorelim diye. Dagitim gecikmesi ile kod hatasini birbirine karistirmamak
        icin gerekli. Sir degildir; yalnizca yapilandirma ozetidir. */
     derleme: {
-      isaret: "2026-12-21-arama-ezilme-duzeltmesi",
+      isaret: "2026-12-21-musteri-kazanimi",
       accessYapilandirildi: !!(env.ACCESS_AUD && env.ACCESS_TEAM),
       accessTakimAlani: accessTakimAlani(env) || null,
       sahipEpostasiTanimli: !!env.SAHIP_EPOSTA,
@@ -1752,6 +1753,19 @@ const ARACLAR = [
     inputSchema: { type: "object", properties: { bizimFiyat: { type: "number" }, buyboxFiyat: { type: "number" }, komisyonOrani: { type: "number" }, alisMaliyeti: { type: "number" }, kargoMaliyeti: { type: "number" } }, required: ["bizimFiyat","buyboxFiyat","komisyonOrani"] } },
   { name: "tablo_siparisler", description: "Panel icin TAM siparis tablosu. DIKKAT: Trendyol suzgeci lastModifiedDate'e gore calisir, bu yuzden eski tarihli ama bugun durumu degisen siparisler de doner. Gun ayrimi icin satirdaki siparisTarihi alanina ve ozetteki penceredeOlusan/penceredeGuncellenen sayilarina bak. Tutarlar brut cirodur, net kar DEGILDIR.",
     inputSchema: { type: "object", properties: { baslangic: { type: "number" }, bitis: { type: "number" } } } },
+  { name: "crm_firsat_yaz", description: "Musteri Kazanimi ve Is Gelistirme Merkezi: kurumsal satis firsati, insaat projesi, personel avantaj adayi veya isbirligi adayi kaydeder. KAYNAK ve sonDogrulama ZORUNLUDUR. Kisisel cep telefonu (05xx) ve kisisel e-posta iceren kayitlar REDDEDILIR. Tamamlanmis projeler otomatik olarak aktif-degil isaretlenir. Ayni firma+proje yeniden YENI firsat sayilmaz. Teklif gondermez, mesaj atmaz, indirim tanimlamaz.",
+    inputSchema: { type: "object", properties: {
+      kayit: { type: "object", description: "tur (insaat-projesi, kurumsal-satis, personel-avantaj, isbirligi, ceyiz, magaza-randevusu), firmaAdi, kaynak ve sonDogrulama zorunlu. Digerleri: faaliyetAlani, webSitesi, kurumsalAdres, kurumsalTelefon, kurumsalEposta, satinAlmaIletisim, projeAdi, daireSayisi, asama, teslimTarihi, urunIhtiyaci, gerekce, oncelik, bolge, magaza, calisanSayisi, istanbulLokasyonlari, mevcutAvantajProgrami, onerilenKampanya, isbirligiPotansiyeli, iletisimIzni, notlar." },
+      kimKaydetti: { type: "string" },
+    }, required: ["kayit"] } },
+  { name: "crm_firsat_oku", description: "Kayitli satis firsatlarini okur. tur ve firsatDurumu (aktif, dogrulama-bekliyor, aktif-degil, iletisim-kapali) ile suzulur. Bunlar ARASTIRILMIS firsatlardir, alinmis siparis DEGILDIR.",
+    inputSchema: { type: "object", properties: {
+      tur: { type: "string" }, firsatDurumu: { type: "string" }, enFazla: { type: "number" },
+    } } },
+  { name: "crm_firsat_ret", description: "Ticari iletisim istemeyen firmayi ret listesine alir; o firma BIR DAHA firsat olarak donmez. 6563 sayili Kanun ve IYS geregi.",
+    inputSchema: { type: "object", properties: {
+      kimlik: { type: "string" }, neden: { type: "string" },
+    }, required: ["kimlik"] } },
   { name: "tablo_stok", description: "Panel icin TAM urun/stok tablosu. 598 onayli urunun tamami sayfa sayfa okunur; her VARYANT icin bir satir doner (602 varyant). Ozet sayilar her zaman TUM satirlar uzerinden hesaplanir. Satir listesi tek yanita sigmadigi icin dilim parametresiyle parca parca alinir: dilim=0,1,2... dilimSayisi kadar. satirsiz=true yalnizca ozeti doner. ara parametresine model adi veya barkod verilirse yalnizca eslesen varyantlar doner (bosluk, tire ve buyuk/kucuk harf onemsiz); ozet sayilar yine MAGAZANIN TAMAMINA aittir. tamam=false ise tarama EKSIKTIR, sayilari toplam gibi kullanma.",
     inputSchema: { type: "object", properties: { dilim: { type: "number" }, dilimBoyu: { type: "number" }, satirsiz: { type: "boolean" } } } },
   { name: "tablo_buybox", description: "Panel icin buybox tablosu: satistaki TUM urunler 10'arli gruplarla okunur. kapsam alani kac urun okundugunu soyler.",
@@ -1834,6 +1848,9 @@ async function aracCalistir(env, ad, args = {}) {
     case "trendyol_buybox": return buybox(env, args);
     case "buybox_fiyat_hesabi": return buyboxDegerlendir(args);
     case "tablo_siparisler": return tabloSiparisler(env, args);
+    case "crm_firsat_yaz": return firsatYaz(env, args);
+    case "crm_firsat_oku": return firsatOku(env, args);
+    case "crm_firsat_ret": return firsatRet(env, args);
     case "tablo_stok": return tabloStok(env, args);
     case "tablo_buybox": return tabloBuybox(env, args);
     case "sistem_durumu": return saglik(env);
