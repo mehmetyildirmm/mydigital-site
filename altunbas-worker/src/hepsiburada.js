@@ -914,7 +914,9 @@ export async function hbCanliSiparisDetay(env, args = {}) {
   return {
     kaynak: "Hepsiburada CANLI /orders/ordernumber (salt okunur)",
     httpDurum: r.httpDurum, sureMs: r.sureMs, siparisNo: no,
-    veri: hbKisiselAyikla(r.govde),
+    /* 19.12: r.govde yazilmisti — hbCanliCagir alani 'veri' olarak dondurur.
+       Canli denemede HTTP 200 geldi ama veri alani BOS dondu; hata boyle yakalandi. */
+    veri: hbKisiselAyikla(r.veri),
     not: "Musteri adi, telefonu ve adresi CIKARILMISTIR. Siparis DEGISTIRILMEDI.",
   };
 }
