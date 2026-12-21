@@ -1034,7 +1034,7 @@ async function isStok(env, d) {
   }
   // Buybox reuses the already fetched stock pages, without extra API calls.
   const katalog = katalogSayfasi(d.buyboxKatalogTaslak, {
-    sayfa, toplamSayfa:sayfaSayisi, toplamUrun:r.veri?.totalElements,
+    sayfa, toplamSayfa:sayfaSayisi, toplamUrun:r.veri?.totalElements == null ? null : Number(r.veri.totalElements),
     urunSayisi:r.veri?.content?.length || 0, surum, satirlar
   });
   d.buyboxKatalogTaslak = katalog.taslak;
@@ -1871,7 +1871,7 @@ const ARACLAR = [
     } } },
   { name: "trendyol_buybox", description: "Verilen barkodlar için buybox bilgisini okur (10'arlı gruplar).",
     inputSchema: { type: "object", properties: { barkodlar: { type: "array", items: { type: "string" } } }, required: ["barkodlar"] } },
-  { name: "buybox_fiyat_hesabi", description: "Buybox icin fiyat dusurmenin brut ve net kar etkisini hesaplar. Alis maliyeti verilmezse net kar HESAPLANMAZ. Fiyat degistirmez, sadece hesaplar.",
+  { name: "buybox_fiyat_hesabi", description: "Buybox farkini ve sadece maliyet, komisyon, kargo VERILDIYSE varsayimsal katki senaryosunu hesaplar. Fiyat onerisi, net kar ve fiyat degisikligi YOK.",
     inputSchema: { type: "object", properties: { bizimFiyat: { type: "number" }, buyboxFiyat: { type: "number" }, komisyonOrani: { type: "number" }, alisMaliyeti: { type: "number" }, kargoMaliyeti: { type: "number" } }, required: ["bizimFiyat","buyboxFiyat","komisyonOrani"] } },
   { name: "tablo_siparisler", description: "Panel icin TAM siparis tablosu. DIKKAT: Trendyol suzgeci lastModifiedDate'e gore calisir, bu yuzden eski tarihli ama bugun durumu degisen siparisler de doner. Gun ayrimi icin satirdaki siparisTarihi alanina ve ozetteki penceredeOlusan/penceredeGuncellenen sayilarina bak. Tutarlar brut cirodur, net kar DEGILDIR.",
     inputSchema: { type: "object", properties: { baslangic: { type: "number" }, bitis: { type: "number" } } } },
