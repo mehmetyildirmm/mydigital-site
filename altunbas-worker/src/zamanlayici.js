@@ -153,18 +153,27 @@ export function bildirimGonderilsinMi(onem, imza, gecmis = [], simdi = Date.now(
  * termin süresi, iptal oranı ve kargo performansına da bakarak belirler.
  * Rakip de aynı anda fiyat düşürebilir.
  *
- * alisMaliyeti verilmezse NET KÂR HESAPLANMAZ; sadece brüt katkı döner ve
- * eksik olduğu açıkça belirtilir.
+ * Maliyet, kargo ve komisyon yoksa yalnız fark döner. Tam net kâr ve fiyat
+ * önerisi üretilmez; maliyetler verilirse yalnız katkı senaryosu hesaplanır.
  */
-export function buyboxDegerlendir({ bizimFiyat, buyboxFiyat, komisyonOrani, alisMaliyeti = null, kargoMaliyeti = 0 }) {
-  if (!bizimFiyat || !buyboxFiyat) return { hesaplanamadi: "fiyat eksik" };
-  const hedef = buyboxFiyat - 1; // buybox'ın 1 TL altı
+export function buyboxDegerlendir({ bizimFiyat, buyboxFiyat, komisyonOrani, alisMaliyeti = null, kargoMaliyeti = null }) {
+  if (!Number.isFinite(bizimFiyat) || !Number.isFinite(buyboxFiyat) ||
+      bizimFiyat <= 0 || buyboxFiyat <= 1) return { hesaplanamadi: "fiyat eksik/geçersiz" };
+  const eksik = [];
+  if (!Number.isFinite(alisMaliyeti) || alisMaliyeti <= 0) eksik.push("alisMaliyeti");
+  if (!Number.isFinite(kargoMaliyeti) || kargoMaliyeti < 0) eksik.push("kargoMaliyeti");
+  if (!Number.isFinite(komisyonOrani) || komisyonOrani < 0 || komisyonOrani > 100) eksik.push("komisyonOrani");
+  if (eksik.length) return { bizimFiyat, buyboxFiyat,
+    farkTL: Math.round((bizimFiyat-buyboxFiyat)*100)/100,
+    eksikVeri: eksik, netKar:null,
+    hesaplanamadi:"Maliyet/veri eksik; fiyat önerisi ve kâr hesabı yok." };
+  const hedef = buyboxFiyat - 1; // varsayımsal senaryo; öneri değil
   const k = (komisyonOrani || 0) / 100;
 
   const brutSimdi = bizimFiyat * (1 - k) - kargoMaliyeti;
   const brutHedef = hedef * (1 - k) - kargoMaliyeti;
   const sonuc = {
-    bizimFiyat, buyboxFiyat, onerilenFiyat: hedef,
+    bizimFiyat, buyboxFiyat, senaryoFiyati: hedef,
     indirimTL: Math.round((bizimFiyat - hedef) * 100) / 100,
     indirimYuzde: Math.round(((bizimFiyat - hedef) / bizimFiyat) * 10000) / 100,
     brutKatkiSimdi: Math.round(brutSimdi * 100) / 100,
@@ -172,19 +181,14 @@ export function buyboxDegerlendir({ bizimFiyat, buyboxFiyat, komisyonOrani, alis
     brutKayipAdetBasi: Math.round((brutSimdi - brutHedef) * 100) / 100,
     uyari: "Fiyat düşürmek buybox kazanmayı garanti etmez: satıcı puanı, termin, iptal oranı ve kargo performansı da etkiler.",
   };
-  if (alisMaliyeti == null) {
-    sonuc.netKar = null;
-    sonuc.netKarNotu = "Alış maliyeti girilmediği için NET KÂR HESAPLANMADI. Maliyet olmadan 'kârlı' denemez.";
-    return sonuc;
-  }
+
   const netSimdi = brutSimdi - alisMaliyeti;
   const netHedef = brutHedef - alisMaliyeti;
-  sonuc.netKarSimdi = Math.round(netSimdi * 100) / 100;
-  sonuc.netKarHedef = Math.round(netHedef * 100) / 100;
-  sonuc.netMarjHedefYuzde = Math.round((netHedef / hedef) * 10000) / 100;
-  sonuc.zararaGirerMi = netHedef < 0;
-  if (netHedef < 0) sonuc.tavsiye = "ZARARINA SATIŞ — bu fiyata inilmemeli.";
-  else if (netHedef < netSimdi * 0.5) sonuc.tavsiye = "Kâr yarıdan fazla eriyor, dikkatli değerlendir.";
-  else sonuc.tavsiye = "Kâr marjı korunuyor.";
+  sonuc.tahminiKatkiSimdi = Math.round(netSimdi * 100) / 100;
+  sonuc.tahminiKatkiHedef = Math.round(netHedef * 100) / 100;
+  sonuc.tahminiKatkiMarjiYuzde = Math.round((netHedef / hedef) * 10000) / 100;
+  sonuc.senaryodaNegatifKatki = netHedef < 0;
+  sonuc.netKar = null;
+  sonuc.netKarNotu = "Sadece verilen alış, komisyon ve kargo giderleriyle katkı senaryosu; reklam/vergi/diğer giderler dahil değildir. Fiyat önerisi değildir.";
   return sonuc;
 }
