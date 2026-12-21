@@ -28,7 +28,7 @@ import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
 } from "./hepsiburada.js";
 import { uygulamaIstegi, accessTakimAlani } from "./uygulama.js";
 import { firsatYaz, firsatOku, firsatRet } from "./firsatlar.js";
-import { firsatlariIsle, firsatBildirimiOnayla, firsatListesi, bildirimMetni, bildirimImzasi, katalogSayfasi } from "./buyboxfirsat.js";
+import { firsatlariIsle, firsatBildirimiOnayla, firsatListesi, bildirimMetni, bildirimImzasi, katalogSayfasi, buyboxYazmaButcesi } from "./buyboxfirsat.js";
 import { mobilOzetYaz } from "./kopru.js";
 import { kuyrukOku, kuyrukIsle } from "./islem.js";
 import { uretimIstegi, uretimOtoDenetim, uretimBiletUret } from "./uretim.js";
@@ -549,7 +549,7 @@ async function saglik(env) {
        gorelim diye. Dagitim gecikmesi ile kod hatasini birbirine karistirmamak
        icin gerekli. Sir degildir; yalnizca yapilandirma ozetidir. */
     derleme: {
-      isaret: "2026-12-21-kapsam-bilinmiyor",
+      isaret: "2026-12-21-buybox-mobil-butce",
       accessYapilandirildi: !!(env.ACCESS_AUD && env.ACCESS_TEAM),
       accessTakimAlani: accessTakimAlani(env) || null,
       sahipEpostasiTanimli: !!env.SAHIP_EPOSTA,
@@ -1126,7 +1126,18 @@ async function isBuybox(env, d) {
   const benzersiz = [...new Map(satirlar.map(x=>[x.barkod,x])).values()];
   satirlar.length = 0;
   satirlar.push(...benzersiz);
-  const sonuc = await firsatlariIsle(env, { satirlar, pazar: "trendyol", yaz:(k,v)=>kvYaz(env,k,v) });
+  const gun=istanbulGunu();
+  const butce=buyboxYazmaButcesi(d,gun,d.kvGunluk?.gun===gun ? d.kvGunluk.yazma : 0);
+  const yaz=async(k,v)=>{
+    if (butce.kalan()<1) return false;
+    await kvYaz(env,k,v); butce.harca(); return true;
+  };
+  const sonuc = await firsatlariIsle(env, { satirlar, pazar: "trendyol", yaz });
+  // Keep verification in the existing status document, without timestamp-only
+  // KV puts per product. Invalid/failed measurements invalidate their slice.
+  const olcumler=Object.fromEntries(Object.entries(d.buyboxOlcumler||{}).filter(([k])=>Object.hasOwn(bilgi.urun,k)&&!dilim.includes(k)));
+  for (const o of sonuc.olcumler) olcumler[o.barkod]=o;
+  d.buyboxOlcumler=olcumler;
 
   d.buyboxSonDilim = {
     zaman: new Date().toISOString(),
@@ -1158,6 +1169,8 @@ async function isBuybox(env, d) {
     bildirilen: 0,
     gecmisteZatenBildirilen: 0,
     kapanan: sonuc.kapanan,
+    yazmaButcesiBekleyen: sonuc.butceBekleyen,
+    ekYazmaButcesiKalan: butce.kalan(),
     bildirilmeyen: sonuc.bildirilmeyen,
     bildirimLimitindenBekleyen: sonuc.bildirimLimitindenBekleyen,
     not: "Taranan bu DILIMDIR, magazanin tamami DEGIL.",
@@ -1166,12 +1179,14 @@ async function isBuybox(env, d) {
 
   /* YALNIZCA degisen firsatlar bildirilir; her biri URUNU ADIYLA soyler. */
   for (const f of sonuc.bildirilecek) {
+    if (butce.kalan()<2) { d.buyboxSonDilim.yazmaButcesiBekleyen++; continue; }
     const bildirim = await bildirimEkle(
       env, ONEM.ONEMLI, bildirimImzasi(f), bildirimMetni(f));
     /* Gece sessizliği / KV hatası halinde bildirilmiş sayma.
        Tekrar-engellendi: aynı imza bildirim geçmişinde zaten mevcut. */
     if (bildirim.gonderildi || bildirim.sebep === "tekrar-engellendi") {
-      await firsatBildirimiOnayla(env, f, Date.now(), (k,v)=>kvYaz(env,k,v));
+      if (bildirim.gonderildi) butce.harca();
+      await firsatBildirimiOnayla(env, f, Date.now(), yaz);
       if (bildirim.gonderildi) d.buyboxSonDilim.bildirilen++;
       else d.buyboxSonDilim.gecmisteZatenBildirilen++;
     }
@@ -1967,7 +1982,7 @@ async function aracCalistir(env, ad, args = {}) {
     case "trendyol_iadeler": return iadeler(env, args);
     case "trendyol_urunler": return urunler(env, args);
     case "trendyol_sorular": return sorular(env, args);
-    case "buybox_firsatlari": return firsatListesi(env, args);
+    case "buybox_firsatlari": return firsatListesi(env, {...args,olcumler:(await kvOku(env,"durum",{})).buyboxOlcumler});
     case "trendyol_buybox": return buybox(env, args);
     case "buybox_fiyat_hesabi": return buyboxDegerlendir(args);
     case "tablo_siparisler": return tabloSiparisler(env, args);
