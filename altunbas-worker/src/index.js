@@ -549,7 +549,7 @@ async function saglik(env) {
        gorelim diye. Dagitim gecikmesi ile kod hatasini birbirine karistirmamak
        icin gerekli. Sir degildir; yalnizca yapilandirma ozetidir. */
     derleme: {
-      isaret: "2026-12-21-buybox-firsat",
+      isaret: "2026-12-21-buybox-gorunur",
       accessYapilandirildi: !!(env.ACCESS_AUD && env.ACCESS_TEAM),
       accessTakimAlani: accessTakimAlani(env) || null,
       sahipEpostasiTanimli: !!env.SAHIP_EPOSTA,
@@ -567,6 +567,22 @@ async function saglik(env) {
       gecmis: ayrim.gecmis,
       ozet: ayrim.ozet,
     },
+    /* 21.12.2026: Buybox firsat isinin SON TURDA NE OLCTUGU burada gorunur.
+       Eklenme nedeni: is dagitildi ama bildirim gelmedi ve "firsat yoktu" mu
+       yoksa "is calismadi" mi oldugu DISARIDAN ANLASILAMIYORDU. Tahmin etmek
+       yerine olculeni yaziyoruz. */
+    buyboxFirsat: durum.buyboxSonDilim
+      ? {
+          ...durum.buyboxSonDilim,
+          yorum: durum.buyboxSonDilim.okunan === 0
+            ? "Bu turda HIC urun okunamadi — buybox servisi yanit vermemis olabilir."
+            : durum.buyboxSonDilim.fiyatsiz > 0 && durum.buyboxSonDilim.fiyatsiz === durum.buyboxSonDilim.okunan
+              ? "Urunler okundu ama BIZIM FIYATIMIZ bulunamadi; fiyat olmadan fark hesaplanamaz, bu yuzden firsat uretilemez."
+              : durum.buyboxSonDilim.firsat === 0
+                ? "Bu DILIMDE %0-5 araliginda firsat yok. Magazanin tamami taranmadi."
+                : `Bu dilimde ${durum.buyboxSonDilim.firsat} firsat bulundu.`,
+        }
+      : { yok: true, yorum: "Buybox firsat isi bu surumle henuz hic calismadi." },
     stok: {
       kritik: durum.stokAz ?? null,
       guvenilir: !!durum.stokGuvenilir,
@@ -1088,6 +1104,10 @@ async function isBuybox(env, d) {
 
   d.buyboxSonDilim = {
     bas, adet: dilim.length, okunan: satirlar.length,
+    /* Fiyati bulunamayan urun sayisi: bu sifirdan buyukse firsat uretilememesi
+       "firsat yok" demek DEGILDIR, "hesaplanamadi" demektir. Ikisi karistirilmaz. */
+    fiyatsiz: satirlar.filter((x) => x.bizim == null).length,
+    buyboxsuz: satirlar.filter((x) => x.buybox == null).length,
     bizde: satirlar.filter((x) => x.sira === 1).length,
     firsat: sonuc.firsat,
     sayimlar: sonuc.sayimlar,
