@@ -549,7 +549,7 @@ async function saglik(env) {
        gorelim diye. Dagitim gecikmesi ile kod hatasini birbirine karistirmamak
        icin gerekli. Sir degildir; yalnizca yapilandirma ozetidir. */
     derleme: {
-      isaret: "2026-12-21-buybox-gorunur",
+      isaret: "2026-12-21-buybox-erken-cikis",
       accessYapilandirildi: !!(env.ACCESS_AUD && env.ACCESS_TEAM),
       accessTakimAlani: accessTakimAlani(env) || null,
       sahipEpostasiTanimli: !!env.SAHIP_EPOSTA,
@@ -574,7 +574,9 @@ async function saglik(env) {
     buyboxFirsat: durum.buyboxSonDilim
       ? {
           ...durum.buyboxSonDilim,
-          yorum: durum.buyboxSonDilim.okunan === 0
+          yorum: durum.buyboxSonDilim.durum && durum.buyboxSonDilim.durum !== "tarandi"
+            ? durum.buyboxSonDilim.aciklama
+            : durum.buyboxSonDilim.okunan === 0
             ? "Bu turda HIC urun okunamadi — buybox servisi yanit vermemis olabilir."
             : durum.buyboxSonDilim.fiyatsiz > 0 && durum.buyboxSonDilim.fiyatsiz === durum.buyboxSonDilim.okunan
               ? "Urunler okundu ama BIZIM FIYATIMIZ bulunamadi; fiyat olmadan fark hesaplanamaz, bu yuzden firsat uretilemez."
@@ -1061,12 +1063,31 @@ async function isBuybox(env, d) {
 
   /* Barkod ve FIYAT bilgisi birlikte tutulur: fiyat olmadan fark hesaplanamaz,
      fark olmadan "firsat" diye bir sey yoktur. */
+  /* HER CIKIS YOLU gorunur olmali. 21.12.2026: is calisiyordu ama erken
+     cikiyordu ve saglik ucu "hic calismadi" diyordu. Bir isin SESSIZCE
+     erken cikmasi, hic calismamasindan daha yaniltici: kimse aramaz. */
+  const bitir = (durum, aciklama, ek = {}) => {
+    d.buyboxSonDilim = {
+      zaman: new Date().toISOString(), durum, aciklama, ...ek,
+      not: "Taranan bu DILIMDIR, magazanin tamami DEGIL.",
+    };
+  };
+
   let bilgi = await kvOku(env, "barkodBilgi", null);
   const bayat = !bilgi || !bilgi.zaman
     || (Date.now() - Date.parse(bilgi.zaman)) > 6 * 60 * 60 * 1000;
+  let urunYaniti = null;
   if (bayat) {
     const r = await urunler(env, { sayfa: 0, adet: 200 });
-    const liste = (r.veri?.content || []).filter((p) => p.onSale && p.barcode);
+    const icerik = r.veri?.content || [];
+    urunYaniti = {
+      httpDurum: r.durum ?? null,
+      donenUrun: icerik.length,
+      satistaOlan: icerik.filter((p) => p.onSale).length,
+      barkodlu: icerik.filter((p) => p.barcode).length,
+      fiyatli: icerik.filter((p) => Number(p.salePrice) > 0).length,
+    };
+    const liste = icerik.filter((p) => p.onSale && p.barcode);
     bilgi = {
       zaman: new Date().toISOString(),
       urun: Object.fromEntries(liste.map((p) => [p.barcode,
@@ -1075,11 +1096,22 @@ async function isBuybox(env, d) {
     await kvYaz(env, "barkodBilgi", bilgi);
   }
   const barkodlar = Object.keys(bilgi.urun || {});
-  if (!barkodlar.length) { d.buyboxNot = "Satista barkod bulunamadi."; return; }
+  if (!barkodlar.length) {
+    bitir("barkod-yok",
+      "Urun servisinden satista ve barkodlu urun gelmedi; taranacak barkod YOK. "
+      + "Bu 'firsat yok' DEMEK DEGILDIR, hicbir sey TARANAMADI demektir.",
+      { urunYaniti, barkodBilgiZamani: bilgi?.zaman ?? null });
+    return;
+  }
 
   const bas = (d.buyboxIndeks || 0) % barkodlar.length;
   const dilim = barkodlar.slice(bas, bas + 30);
-  if (!dilim.length) { d.buyboxIndeks = 0; return; }
+  if (!dilim.length) {
+    d.buyboxIndeks = 0;
+    bitir("dilim-bos", "Dilim indeksi listenin sonunu gecmisti; bastan baslanacak.",
+      { bas, toplamBarkod: barkodlar.length });
+    return;
+  }
 
   const r = await buybox(env, { barkodlar: dilim });
 
@@ -1103,6 +1135,12 @@ async function isBuybox(env, d) {
   const sonuc = await firsatlariIsle(env, { satirlar, pazar: "trendyol" });
 
   d.buyboxSonDilim = {
+    zaman: new Date().toISOString(),
+    durum: satirlar.length ? "tarandi" : "yanit-bos",
+    aciklama: satirlar.length
+      ? null
+      : "Buybox servisi cagrildi ama HIC satir donmedi; taranamadi.",
+    toplamBarkod: barkodlar.length,
     bas, adet: dilim.length, okunan: satirlar.length,
     /* Fiyati bulunamayan urun sayisi: bu sifirdan buyukse firsat uretilememesi
        "firsat yok" demek DEGILDIR, "hesaplanamadi" demektir. Ikisi karistirilmaz. */
