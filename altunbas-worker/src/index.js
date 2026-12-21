@@ -547,7 +547,7 @@ async function saglik(env) {
        gorelim diye. Dagitim gecikmesi ile kod hatasini birbirine karistirmamak
        icin gerekli. Sir degildir; yalnizca yapilandirma ozetidir. */
     derleme: {
-      isaret: "2026-12-21-hb-yoklama-saglikta",
+      isaret: "2026-12-21-stok-arama",
       accessYapilandirildi: !!(env.ACCESS_AUD && env.ACCESS_TEAM),
       accessTakimAlani: accessTakimAlani(env) || null,
       sahipEpostasiTanimli: !!env.SAHIP_EPOSTA,
@@ -1290,6 +1290,19 @@ async function tabloAnaliz(env, { satisGun = 30, dilim = null, dilimBoyu = 120, 
   satirlar.sort((a, b) => a.oncelikNo - b.oncelikNo ||
     (b.satisAdet - a.satisAdet) || String(a.ad).localeCompare(String(b.ad), "tr"));
 
+  /* Hepsiburada satirini OLCULEN yoklamadan turet; "canli erisim yok" diye
+     sabit metin YAZMA. Baglanti calisiyor olabilir ama fiyat bu tabloya hala
+     baglanmamis olabilir: ikisi AYRI seydir ve ayri ayri soylenir. */
+  const hbD = await kvOku(env, "durum", {});
+  const hbCalisiyor = hbD.hbCanliDurum === "ok" && hbD.hbCanliDogrulananServis > 0;
+  const hbSatiri = hbCalisiyor
+    ? "hepsiburadaFiyat: Hepsiburada CANLI baglantisi CALISIYOR (son olcum "
+      + (hbD.hbCanliSonKontrol || "?") + ", HTTP " + (hbD.hbCanliHttp ?? "?")
+      + ", " + (hbD.hbCanliIlan ?? "?") + " ilan), ancak HB fiyati bu tabloya "
+      + "HENUZ BAGLANMADI — eslestirme barkod/SKU eslesmesi gerektiriyor."
+    : "hepsiburadaFiyat: Hepsiburada canli yoklamasi su an basarili DEGIL (durum: "
+      + (hbD.hbCanliDurum || "olculmedi") + ") — fiyat okunamiyor.";
+
   const say = (f) => satirlar.filter(f).length;
   const tamam = !!(st.tamam && bb.tamam && sh.tamam);
   const ozet = {
@@ -1320,7 +1333,7 @@ async function tabloAnaliz(env, { satisGun = 30, dilim = null, dilimBoyu = 120, 
       "alisMaliyeti: Cube Ajas bağlantısı yok — net kâr HESAPLANAMIYOR",
       "kargoGideri: sipariş bazında kargo bedeli okunamıyor",
       "yorumSayisi / favoriSayisi / puan: Trendyol API'sinde yok, ürün sayfasından okunması gerekir (bilgisayar gerektirir)",
-      "hepsiburadaFiyat: Hepsiburada SIT test ortamı bağlı, CANLI erişim yok",
+      hbSatiri,
       "akakceFiyat: Akakçe taraması tarayıcı gerektirir (bilgisayara bağlı görev)",
       "B grubu (katalogda hiç olmayan ürünler): marka kataloglarıyla karşılaştırma gerekir (bilgisayara bağlı)",
       "F grubu (yeni çıkan ürünler): marka sitelerinin taranması gerekir (bilgisayara bağlı)",
@@ -1574,7 +1587,7 @@ function urunSatiri(u) {
  * okunur. Yarıda sürüm değişirse V1 ve V2 satırları karışır, sayılar anlamsız
  * olur; onun yerine tarama EKSİK işaretlenip durur. Eksik tarama ASLA toplam
  * sonuç gibi sunulmaz: tamam alanı false kalır ve kapsam bunu yazar. */
-async function tabloStok(env, { dilim = null, dilimBoyu = 150, satirsiz = false } = {}) {
+async function tabloStok(env, { dilim = null, dilimBoyu = 150, satirsiz = false, ara = null } = {}) {
   const satirlar = [];
   let sayfa = 0, toplam = 0, sayfaSayisi = 1, eksik = null;
   let kilit = null, urunSayisi = 0;
@@ -1600,6 +1613,18 @@ async function tabloStok(env, { dilim = null, dilimBoyu = 150, satirsiz = false 
   if (!eksik && sayfaSayisi > 14) eksik = `${sayfaSayisi} sayfanın yalnızca 14'ü okundu (tur başına sayfa sınırı)`;
   const satista = satirlar.filter((x) => x.satista);
   const tamam = !eksik && urunSayisi >= toplam && toplam > 0;
+  /* Arama terimi: Turkce buyuk/kucuk harf farkini, bosluk ve tireyi yok sayar;
+     model kodlari bosluklu da bosluksuz da yazilabildigi icin (CMXD 9120 /
+     CMXD9120) iki bicim de eslesir. */
+  const sadeles = (x) => String(x == null ? "" : x)
+    .toLocaleLowerCase("tr").replace(/[\s\-_.]/g, "");
+  const aranan = ara
+    ? satirlar.filter((x) => (
+        sadeles(x.ad) + "|" + sadeles(x.barkod) + "|" + sadeles(x.stokKodu)
+        + "|" + sadeles(x.model) + "|" + sadeles(x.marka)
+      ).includes(sadeles(ara)))
+    : null;
+
   return {
     guncellenme: new Date().toISOString(),
     kapsam: eksik
@@ -1632,6 +1657,19 @@ async function tabloStok(env, { dilim = null, dilimBoyu = 150, satirsiz = false 
      * sınırı satır listesini kesiyordu). Özet sayılar HER ZAMAN tüm satırlar
      * üzerinden hesaplanır; yalnızca döndürülen satır listesi dilimlenir.
      * Panel dilim dilim çağırarak 602 satırın tamamına ulaşır. */
+    /* ARAMA: 602 varyant icinde ad, barkod, model veya stok kodu ile suzme.
+       Ozet sayilar YUKARIDA tum satirlardan hesaplandi ve DEGISMEZ; arama
+       yalnizca donen satir listesini daraltir. Boylece bir kampanya urununun
+       magazada olup olmadigi tek cagri ile dogrulanir, 6 dilim okumadan. */
+    ...(aranan ? {
+      arama: String(ara),
+      aramaBulunan: aranan.length,
+      aramaNotu: aranan.length
+        ? "Bu satirlar ARAMA sonucudur; yukaridaki ozet sayilar MAGAZANIN TAMAMINA aittir."
+        : "Arama bu terimle hicbir varyant bulamadi. Urun magazada OLMAYABILIR ya da adi baska yazilmis olabilir.",
+      satirlar: aranan.slice(0, 60),
+      aramaKirpildi: aranan.length > 60,
+    } : {}),
     dilimBoyu,
     dilimSayisi: Math.max(1, Math.ceil(satirlar.length / dilimBoyu)),
     dilim: dilim == null ? null : Number(dilim),
@@ -1709,7 +1747,7 @@ const ARACLAR = [
     inputSchema: { type: "object", properties: { bizimFiyat: { type: "number" }, buyboxFiyat: { type: "number" }, komisyonOrani: { type: "number" }, alisMaliyeti: { type: "number" }, kargoMaliyeti: { type: "number" } }, required: ["bizimFiyat","buyboxFiyat","komisyonOrani"] } },
   { name: "tablo_siparisler", description: "Panel icin TAM siparis tablosu. DIKKAT: Trendyol suzgeci lastModifiedDate'e gore calisir, bu yuzden eski tarihli ama bugun durumu degisen siparisler de doner. Gun ayrimi icin satirdaki siparisTarihi alanina ve ozetteki penceredeOlusan/penceredeGuncellenen sayilarina bak. Tutarlar brut cirodur, net kar DEGILDIR.",
     inputSchema: { type: "object", properties: { baslangic: { type: "number" }, bitis: { type: "number" } } } },
-  { name: "tablo_stok", description: "Panel icin TAM urun/stok tablosu. 598 onayli urunun tamami sayfa sayfa okunur; her VARYANT icin bir satir doner (602 varyant). Ozet sayilar her zaman TUM satirlar uzerinden hesaplanir. Satir listesi tek yanita sigmadigi icin dilim parametresiyle parca parca alinir: dilim=0,1,2... dilimSayisi kadar. satirsiz=true yalnizca ozeti doner. tamam=false ise tarama EKSIKTIR, sayilari toplam gibi kullanma.",
+  { name: "tablo_stok", description: "Panel icin TAM urun/stok tablosu. 598 onayli urunun tamami sayfa sayfa okunur; her VARYANT icin bir satir doner (602 varyant). Ozet sayilar her zaman TUM satirlar uzerinden hesaplanir. Satir listesi tek yanita sigmadigi icin dilim parametresiyle parca parca alinir: dilim=0,1,2... dilimSayisi kadar. satirsiz=true yalnizca ozeti doner. ara parametresine model adi veya barkod verilirse yalnizca eslesen varyantlar doner (bosluk, tire ve buyuk/kucuk harf onemsiz); ozet sayilar yine MAGAZANIN TAMAMINA aittir. tamam=false ise tarama EKSIKTIR, sayilari toplam gibi kullanma.",
     inputSchema: { type: "object", properties: { dilim: { type: "number" }, dilimBoyu: { type: "number" }, satirsiz: { type: "boolean" } } } },
   { name: "tablo_buybox", description: "Panel icin buybox tablosu: satistaki TUM urunler 10'arli gruplarla okunur. kapsam alani kac urun okundugunu soyler.",
     inputSchema: { type: "object", properties: { enFazla: { type: "number" } } } },
