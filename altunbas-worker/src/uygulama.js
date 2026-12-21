@@ -549,9 +549,12 @@ function ekranPazaryeri(){
     + '<div class="sat"><span>Son kontrol</span><b>'+saat(ty.sonKontrol)+'</b></div>'
     + '</div>';
   h += '<div class="kart"><h2>Hepsiburada · CANLI</h2>'
-    + '<div class="sat"><span>Yapılandırma</span>'+rozet(hbC.baglanti)+'</div>'
+    + '<div class="sat"><span>Bağlantı</span>'+rozet(hbC.baglanti)+'</div>'
     + '<div class="sat"><span>İlan</span><b>'+sayi(hbC.ilan)+'</b></div>'
     + '<div class="sat"><span>Doğrulanan servis</span><b>'+sayi(hbC.dogrulananServis)+'</b></div>'
+    + '<div class="sat"><span>Yanıt süresi</span><b>'
+    + (hbC.sureMs != null ? sayi(hbC.sureMs)+" ms" : "—")+'</b></div>'
+    + '<div class="sat"><span>Son kontrol</span><b>'+saat(hbC.sonKontrol)+'</b></div>'
     + '<div class="not">'+kacar(hbC.not || "")+'</div></div>';
   h += '<div class="kart"><h2>Hepsiburada · SIT (test)</h2>'
     + '<div class="sat"><span>Yapılandırma</span>'+rozet(hbS.baglanti)+'</div>'
@@ -1239,15 +1242,40 @@ export async function uygulamaIstegi(istek, env, durumOku) {
           acikIade: d.acikIade ?? null,
           sonKontrol
         },
-        hepsiburadaCanli: {
-          baglanti: hbCanliVar ? { durum: "iyi", yazi: "yapilandirildi" }
-                               : { durum: "kotu", yazi: "yapilandirilmadi" },
-          ilan: d.hbCanliIlan ?? null,
-          dogrulananServis: d.hbCanliDogrulananServis ?? null,
-          not: hbCanliVar
-            ? "Canli magaza verisi. Servislerin tek tek canli dogrulamasi panelde tutulur."
-            : "Canli kimlikler tanimli degil."
-        },
+        /* 21.12.2026 — ARTIK OLCULEN DURUM.
+           Onceki surum YALNIZCA Secret'larin varligina bakiyordu ve
+           "yapilandirildi" yaziyordu; bu, canli baglantinin calistigini
+           SOYLEMEZ. Trendyol'un yaninda olu duruyordu. Ayrica hbCanliIlan ve
+           hbCanliDogrulananServis alanlarini KV'ye yazan hicbir sey yoktu.
+           Artik zamanlayicidaki hbCanli isi 15 dakikada bir GERCEK bir GET
+           yapiyor ve olcumu buraya yaziyor. Tazelik Trendyol ile ayni
+           kurala tabi: 10 dk taze, 60 dk gecikmeli, otesi bayat. */
+        hepsiburadaCanli: (() => {
+          if (!hbCanliVar) {
+            return { baglanti: { durum: "kotu", yazi: "yapilandirilmadi" },
+                     ilan: null, dogrulananServis: null, sonKontrol: null,
+                     not: "Canli kimlikler tanimli degil." };
+          }
+          const sk = d.hbCanliSonKontrol || null;
+          const yas = sk ? Math.floor((Date.now() - new Date(sk).getTime()) / 60000) : null;
+          const dur = d.hbCanliDurum || null;
+          const baglanti =
+            dur === "hata"      ? { durum: "kotu",  yazi: d.hbCanliHttp ? `HTTP ${d.hbCanliHttp}` : "hata" }
+          : dur !== "ok"        ? { durum: "notr",  yazi: "yoklama bekleniyor" }
+          : yas === null        ? { durum: "notr",  yazi: "kontrol yok" }
+          : yas <= 20           ? { durum: "iyi",   yazi: `bagli · HTTP ${d.hbCanliHttp || 200}` }
+          : yas <= 60           ? { durum: "bekle", yazi: `${yas} dk gecikme` }
+                                : { durum: "kotu",  yazi: "veri bayat" };
+          return {
+            baglanti,
+            ilan: d.hbCanliIlan ?? null,
+            dogrulananServis: d.hbCanliDogrulananServis ?? null,
+            sureMs: d.hbCanliSureMs ?? null,
+            sonKontrol: sk,
+            sonDeneme: d.hbCanliSonDeneme || null,
+            not: d.hbCanliNot || "Canli magaza verisi.",
+          };
+        })(),
         hepsiburadaSit: {
           baglanti: hbSitVar ? { durum: "iyi", yazi: "yapilandirildi" }
                              : { durum: "notr", yazi: "yapilandirilmadi" },

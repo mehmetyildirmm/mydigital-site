@@ -514,7 +514,7 @@ async function saglik(env) {
        gorelim diye. Dagitim gecikmesi ile kod hatasini birbirine karistirmamak
        icin gerekli. Sir degildir; yalnizca yapilandirma ozetidir. */
     derleme: {
-      isaret: "2026-12-21-gizlilik-varsayilan-reddet",
+      isaret: "2026-12-21-hb-canli-yoklama",
       accessYapilandirildi: !!(env.ACCESS_AUD && env.ACCESS_TEAM),
       accessTakimAlani: accessTakimAlani(env) || null,
       sahipEpostasiTanimli: !!env.SAHIP_EPOSTA,
@@ -1031,10 +1031,61 @@ async function isBuybox(env, d) {
 /* Dışa açık: duman testi her işi sahte fetch ile gerçekten çalıştırabilsin diye.
    18.12.2026'da "siparisKaymasi is not defined" hatası 31 dakika boyunca fark
    edilmedi çünkü hiçbir test iş fonksiyonlarını uçtan uca çalıştırmıyordu. */
+/**
+ * HEPSIBURADA CANLI YOKLAMASI — 21.12.2026.
+ *
+ * Mehmet Bey: "Hepsiburada API bagladik diyorsun ama ofiste aktif gorunmuyor."
+ * Celiskinin sebebi: HB'nin ofisteki durumu Secret'larin VARLIGINA bakiyordu,
+ * canli bir cagriya DEGIL. Trendyol'da "ok / HTTP 200 / son kontrol" varken
+ * HB'de yalnizca "yapilandirildi" yaziyordu. Ayrica hbCanliIlan ve
+ * hbCanliDogrulananServis alanlarini KV'ye yazan HICBIR SEY yoktu.
+ *
+ * Bu is GERCEK bir GET yapar (ilan listesi, limit 1 — en ucuz canli kanit)
+ * ve OLCULEN durumu KV'ye yazar. Salt okunur; hicbir sey degistirmez.
+ */
+async function isHbCanli(env, yeni) {
+  if (!hbCanliYapilandirildi(env)) {
+    yeni.hbCanliDurum = "yapilandirilmadi";
+    yeni.hbCanliHttp = null;
+    yeni.hbCanliSonKontrol = null;
+    yeni.hbCanliNot = "Canli Hepsiburada kimlikleri tanimli degil.";
+    return;
+  }
+  const t0 = Date.now();
+  const r = await hbCanliListeler(env, { limit: 1, offset: 0 });
+  const sureMs = Date.now() - t0;
+  const simdi = new Date().toISOString();
+
+  if (r.hata) {
+    yeni.hbCanliDurum = "hata";
+    yeni.hbCanliHttp = r.httpDurum ?? null;
+    yeni.hbCanliSureMs = sureMs;
+    yeni.hbCanliSonDeneme = simdi;
+    yeni.hbCanliNot = String(r.hata).slice(0, 160);
+    /* sonKontrol'u GUNCELLEME: basarisiz deneme "kontrol edildi" sayilmaz.
+       Boylece arayuz veri tazeligini yanlis gostermez. */
+    throw new Error(`hbCanli ${r.httpDurum || ""}: ${String(r.hata).slice(0, 100)}`);
+  }
+
+  const v = r.veri || {};
+  const toplam = typeof v.totalCount === "number" ? v.totalCount : null;
+  yeni.hbCanliDurum = "ok";
+  yeni.hbCanliHttp = r.httpDurum ?? 200;
+  yeni.hbCanliSureMs = sureMs;
+  yeni.hbCanliIlan = toplam;
+  yeni.hbCanliSonKontrol = simdi;
+  yeni.hbCanliSonDeneme = simdi;
+  yeni.hbCanliNot = "Canli magaza verisi. Olculen GET yaniti.";
+  /* Dogrulanan servis sayisi: bu turda GERCEKTEN cagrilan ve 200 donen servis.
+     Dokumante edilmis servis sayisi DEGILDIR. */
+  yeni.hbCanliDogrulananServis = 1;
+  yeni.hbCanliServisAyrinti = { listeler: { http: r.httpDurum ?? 200, sureMs } };
+}
+
 export const ISLER = {
   siparisler: isSiparisler, sorular: isSorular, iadeler: isIadeler,
   kargoFatura: isKargoFatura, stok: isStok, buybox: isBuybox,
-  iptaller: isIptaller,
+  iptaller: isIptaller, hbCanli: isHbCanli,
 };
 
 async function turCalistir(env) {

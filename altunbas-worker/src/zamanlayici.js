@@ -24,12 +24,21 @@ export const ARALIKLAR = {
   /* İptaller: varsayılan sipariş sorgusunda GÖRÜNMEZLER, ayrı sorgu gerekir.
      6 dakika, mevcut işlerin hiçbirini yavaşlatmadan boş dakikalara oturur. */
   iptaller: 6,
+  /* 21.12.2026 — HEPSIBURADA CANLI YOKLAMASI.
+     Mehmet Bey: "Hepsiburada ofiste hala aktif gorunmuyor."
+     Kok sebep: HB'nin durumu YALNIZCA Secret'larin varligina bakiyordu
+     ("yapilandirildi"), hicbir zaman CANLI bir cagri yapilmiyordu. Trendyol'un
+     yaninda olu duruyordu ve hbCanliIlan / hbCanliDogrulananServis alanlarini
+     KV'ye YAZAN HICBIR SEY YOKTU — her zaman bos donuyorlardi.
+     Artik 15 dakikada bir gercek bir GET yapilir ve olculen durum yazilir. */
+  hbCanli: 15,
 };
 
 /* Alt istek maliyeti (ölçülen). Cloudflare sınırı çağrı başına 50;
    40'ta tutup 10 pay bırakıyoruz. */
 export const ALT_ISTEK = {
-  siparisler: 1, sorular: 1, iadeler: 1, kargoFatura: 2, stok: 7, buybox: 26, iptaller: 1 };
+  siparisler: 1, sorular: 1, iadeler: 1, kargoFatura: 2, stok: 7, buybox: 26,
+  iptaller: 1, hbCanli: 2 };
 const BUTCE = 40;
 
 /* Yalnızca buybox turu tek başına alır: 26 alt istek ve en ağır JSON ayrıştırma
@@ -64,7 +73,9 @@ export const FAZ = {
   iadeler: 1,
   kargoFatura: 2,
   stok: 5,
-  buybox: 11, iptaller: 3 };
+  buybox: 11, iptaller: 3,
+  /* Faz 7: buybox (11) ve stok (5) ile ayni dakikaya dusmez. */
+  hbCanli: 7 };
 
 /**
  * Bu dakikada hangi işler çalışmalı?
