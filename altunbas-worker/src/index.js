@@ -514,7 +514,7 @@ async function saglik(env) {
        gorelim diye. Dagitim gecikmesi ile kod hatasini birbirine karistirmamak
        icin gerekli. Sir degildir; yalnizca yapilandirma ozetidir. */
     derleme: {
-      isaret: "2026-12-21-siparis-detay-alan-duzeltmesi",
+      isaret: "2026-12-21-gizlilik-varsayilan-reddet",
       accessYapilandirildi: !!(env.ACCESS_AUD && env.ACCESS_TEAM),
       accessTakimAlani: accessTakimAlani(env) || null,
       sahipEpostasiTanimli: !!env.SAHIP_EPOSTA,

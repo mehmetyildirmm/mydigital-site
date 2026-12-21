@@ -729,23 +729,62 @@ export async function hbCanliBaglantiTesti(env) {
 
 /** Kayitlardan kisisel alanlari temizler. Mehmet Bey'in kurali:
     "Musteri adi, telefon, adres YAZMA." */
-const HB_KISISEL_ALANLAR = new Set([
-  "name", "firstname", "lastname", "fullname", "customername", "recipientname",
-  "phone", "phonenumber", "gsm", "mobile", "email", "mail",
-  "address", "addressline", "addressdetail", "shippingaddress", "billingaddress",
-  "taxnumber", "identitynumber", "tckn", "customerid", "customer",
+/* ---------------------------------------------------------------- *
+ * MUSTERI KISISEL VERISININ AYIKLANMASI
+ *
+ * 21.12.2026 — YENIDEN YAZILDI. Onceki surum BIREBIR ESLESME yapiyordu ve
+ * sizdirdi: canli siparis detayi yanitinda alternatePhoneNumber (musteri
+ * telefonu), deliveryAddress blogu (il, ilce, semt, posta kodu) ve
+ * turkishIdentityNumber alanlari OLDUGU GIBI dondu. Listede "phone",
+ * "address" ve "identitynumber" vardi ama Hepsiburada alanlari
+ * "alternatePhoneNumber", "deliveryAddress" ve "turkishIdentityNumber"
+ * diye adlandirmisti; birebir eslesme TUTMADI.
+ *
+ * Ders: elle yazilmis birebir liste, saglayici alan adini biraz degistirir
+ * degistirmez CALISMAZ. Artik VARSAYILAN REDDET: adinda kisisel veri izi
+ * TASIYAN her alan dusurulur. Guvenli oldugu ACIKCA bilinenler (satici adi,
+ * kargo firmasi adi gibi) ad listesinde tutulur.
+ *
+ * Mehmet Bey'in degismez kurali: "Musteri adi, telefon, adres YAZMA."
+ * ---------------------------------------------------------------- */
+
+/* Adinda bu parcalardan biri gecen alan DUSURULUR. */
+const HB_KISISEL_IZLER = [
+  "phone", "gsm", "mobile", "email", "mail",
+  "address", "tckn", "identity", "kimlik", "taxoffice", "taxnumber",
+  "postalcode", "zipcode", "district", "town", "neighbourhood", "neighborhood",
+  "street", "apartment", "doorno", "floorno", "directions",
+  "customer", "buyer", "recipient",
+];
+/* Alan ADI tam olarak bunlardan biriyse dusurulur (parca eslesmesi riskli olanlar). */
+const HB_KISISEL_TAM = new Set(["city", "invoice", "orderowner", "contact"]);
+/* "name" iceren alanlar: bunlar MUSTERI adi DEGILDIR, korunur.
+   merchantName buybox siralamasinda RAKIP SATICI adidir ve gereklidir. */
+const HB_AD_GUVENLI = new Set([
+  "merchantname", "shortname", "displayname", "companyname", "brandname",
+  "productname", "categoryname", "filename", "cargocompanyname", "storename",
+  "shippingprofilename", "shippingaddresslabel", "claimaddresslabel",
+  "warehousename", "statusname",
 ]);
+
 export function hbKisiselAyikla(deger, derinlik = 0) {
   if (derinlik > 12) return null;
   if (Array.isArray(deger)) return deger.map((x) => hbKisiselAyikla(x, derinlik + 1));
   if (!deger || typeof deger !== "object") return deger;
   const cikti = {};
   for (const [k, v] of Object.entries(deger)) {
-    if (HB_KISISEL_ALANLAR.has(k.toLowerCase().replace(/[^a-z]/g, ""))) continue;
+    const ad = k.toLowerCase().replace(/[^a-z]/g, "");
+    if (HB_KISISEL_TAM.has(ad)) continue;
+    if (HB_KISISEL_IZLER.some((iz) => ad.includes(iz))) continue;
+    /* "name" ozel durum: guvenli listede degilse musteri adi olabilir, dusur. */
+    if (ad.includes("name") && !HB_AD_GUVENLI.has(ad)) continue;
     cikti[k] = hbKisiselAyikla(v, derinlik + 1);
   }
   return cikti;
 }
+
+/* Disaridan sinanabilsin diye disa aktarilir. */
+export const HB_KISISEL_TANIM = { izler: HB_KISISEL_IZLER, tam: HB_KISISEL_TAM, adGuvenli: HB_AD_GUVENLI };
 
 function hbSayi(deger, varsayilan, enFazla) {
   const n = Number(deger);
@@ -949,11 +988,14 @@ export async function hbCanliListeler(env, args = {}) {
                 : r.durum === 401 ? "Kimlik kabul edilmedi." : null };
   }
   return {
+    /* 21.12: ayiklayicidan GECIRILIYOR. Ilan kayitlarinda musteri verisi yoktur,
+       ama saglayici ileride bir alan eklerse sessizce sizmasin. Is verisi
+       (fiyat, stok, SKU, satici adi) ayiklayicida KORUNUR, bedeli yoktur. */
     kaynak: "Hepsiburada CANLI /listings (salt okunur)",
     httpDurum: r.durum, sureMs: r.sureMs,
     kayitSayisi: Array.isArray(r.veri) ? r.veri.length
       : (Array.isArray(r.veri?.items) ? r.veri.items.length : null),
-    veri: r.veri,
+    veri: hbKisiselAyikla(r.veri),
     not: "Fiyat ve stok DEGISTIRILMEDI; bu uc yalnizca okur.",
   };
 }
@@ -1004,10 +1046,12 @@ export async function hbCanliBuybox(env, args = {}) {
   if (r.hata) return r;
   const varyantlar = Array.isArray(r.veri?.variants) ? r.veri.variants : [];
   return {
+    /* 21.12: ayiklayicidan GECIRILIYOR. merchantName RAKIP SATICI adidir ve
+       ayiklayicinin guvenli ad listesinde oldugu icin KORUNUR; test dogruluyor. */
     kaynak: "Hepsiburada CANLI /buybox-orders (salt okunur)",
     httpDurum: r.httpDurum, sureMs: r.sureMs,
     sorulanSku: liste.length, donenVaryant: varyantlar.length,
-    veri: r.veri,
+    veri: hbKisiselAyikla(r.veri),
     not: "Buybox yalnizca fiyat degildir: kargoya verilis suresi ve magaza puani da siralamaya girer. Fiyat DEGISTIRILMEDI.",
   };
 }
@@ -1024,7 +1068,7 @@ export async function hbCanliSorular(env, args = {}) {
     const r = await hbCanliCagir(env, `${SORU}/api/v1.0/issues/count`);
     if (r.hata) return r;
     return { kaynak: "Hepsiburada CANLI /issues/count", httpDurum: r.httpDurum,
-             sureMs: r.sureMs, veri: r.veri };
+             sureMs: r.sureMs, veri: hbKisiselAyikla(r.veri) };
   }
   if (args.numara) {
     if (!/^[A-Za-z0-9-]{1,64}$/.test(String(args.numara))) {
