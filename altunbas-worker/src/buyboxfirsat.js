@@ -93,7 +93,9 @@ export function firsatSirala(firsatlar) {
   });
 }
 
-/* Fırsatları kaydeder ve YALNIZCA değişenleri bildirilecek diye işaretler. */
+/* KV tasarrufu: aynı fırsat her taramada tekrar yazılmaz.
+ * Bildirim üst limiti aşılırsa bekleyen fırsat kayıtta kalır.
+ * Bildirim ancak gerçekten kaydedildikten sonra onaylanır. */
 export async function firsatlariIsle(env, { satirlar = [], pazar = "trendyol", simdi = Date.now() } = {}) {
   const cikarilan = [];
   for (const s of satirlar) {
@@ -101,42 +103,55 @@ export async function firsatlariIsle(env, { satirlar = [], pazar = "trendyol", s
     if (f) cikarilan.push(f);
   }
   const sirali = firsatSirala(cikarilan);
+  const bekleyen = [];
+  let degismeyen = 0;
+  let yeniVeyaDegisen = 0;
 
-  const bildirilecek = [];
-  const degismeyen = [];
   for (const f of sirali.slice(0, BB_AZAMI_KAYIT)) {
     const anahtar = BB_ONEKI + f.pazar + ":" + f.barkod;
     const onceki = await env.DURUM.get(anahtar, "json");
     const iz = parmakIzi(f);
-    const ayniMi = onceki && onceki.parmakIzi === iz;
-    const sessizlikGecti = !onceki?.sonBildirim
-      || (simdi - Date.parse(onceki.sonBildirim)) > BB_SESSIZLIK_MS;
+    const degisti = !onceki || onceki.parmakIzi !== iz;
+    let kayit;
 
-    /* AYNI fırsat, değişmemişse ve sessizlik süresi dolmamışsa BİLDİRİLMEZ. */
-    const bildirilsin = !ayniMi || sessizlikGecti;
+    if (degisti) {
+      yeniVeyaDegisen++;
+      kayit = {
+        ...f,
+        parmakIzi: iz,
+        ilkGorulme: onceki?.ilkGorulme || f.olculme,
+        /* Artık her tarama değil, yalnızca parmak izi değişikliği sayılır. */
+        gorulmeSayisi: (onceki?.gorulmeSayisi || 0) + 1,
+        oncekiFarkYuzde: onceki ? onceki.farkYuzde ?? null : null,
+        sonBildirim: null,
+        bildirimBekliyor: true,
+        degisti: !!onceki,
+      };
+      await env.DURUM.put(anahtar, JSON.stringify(kayit));
+    } else {
+      kayit = onceki;
+      degismeyen++;
+    }
 
-    const kayit = {
-      ...f,
-      parmakIzi: iz,
-      ilkGorulme: onceki?.ilkGorulme || f.olculme,
-      gorulmeSayisi: (onceki?.gorulmeSayisi || 0) + 1,
-      oncekiFarkYuzde: onceki && onceki.parmakIzi !== iz ? onceki.farkYuzde ?? null : null,
-      sonBildirim: bildirilsin ? new Date(simdi).toISOString() : (onceki?.sonBildirim || null),
-      degisti: Boolean(onceki) && !ayniMi,
-    };
-    await env.DURUM.put(anahtar, JSON.stringify(kayit));
-
-    if (bildirilsin) bildirilecek.push(kayit); else degismeyen.push(kayit);
+    /* Eski kayıtlarda bekliyor alanı yoktur; sonBildirim yoksa beklesin.
+       Onaylanmış, değişmemiş fırsat 12 saat sonra tekrar bildirilmez. */
+    if (kayit.bildirimBekliyor === true ||
+        (kayit.sonBildirim == null && kayit.bildirimBekliyor !== false)) {
+      bekleyen.push(kayit);
+    }
   }
 
   return {
     pazar,
     taranan: satirlar.length,
     firsat: sirali.length,
-    bildirilecek: bildirilecek.slice(0, BB_AZAMI_BILDIRIM),
-    bildirilmeyen: degismeyen.length,
-    bildirilmemeNedeni: degismeyen.length
-      ? "Bu fırsatlar DEĞİŞMEDİ; aynı fırsat için tekrar bildirim gönderilmez."
+    bildirilecek: bekleyen.slice(0, BB_AZAMI_BILDIRIM),
+    bildirimBekleyen: bekleyen.length,
+    bildirimLimitindenBekleyen: Math.max(0, bekleyen.length - BB_AZAMI_BILDIRIM),
+    bildirilmeyen: degismeyen,
+    degisenKayit: yeniVeyaDegisen,
+    bildirilmemeNedeni: degismeyen
+      ? "Değişmeyen fırsatlar tekrar KV'ye yazılmaz ve bildirilmez."
       : null,
     sayimlar: {
       cokYakin: sirali.filter((x) => x.sinif === "cok-yakin").length,
@@ -144,6 +159,26 @@ export async function firsatlariIsle(env, { satirlar = [], pazar = "trendyol", s
       ulasilabilir: sirali.filter((x) => x.sinif === "ulasilabilir").length,
     },
   };
+}
+
+/* Bildirim kaydı başarıyla yazıldıktan veya daha önce kaydedilmiş aynı
+ * bildirimin tekrarı engellendikten sonra çağrılır. Eski onay yeni bir
+ * parmak izini susturamaz. */
+export async function firsatBildirimiOnayla(env, f, simdi = Date.now()) {
+  const anahtar = BB_ONEKI + f.pazar + ":" + f.barkod;
+  const onceki = await env.DURUM.get(anahtar, "json");
+  if (!onceki || onceki.parmakIzi !== parmakIzi(f)) {
+    return { onaylandi: false, sebep: "kayit-yok-veya-degisti" };
+  }
+  if (onceki.bildirimBekliyor === false && onceki.sonBildirim) {
+    return { onaylandi: true, zatenOnayli: true };
+  }
+  await env.DURUM.put(anahtar, JSON.stringify({
+    ...onceki,
+    sonBildirim: new Date(simdi).toISOString(),
+    bildirimBekliyor: false,
+  }));
+  return { onaylandi: true };
 }
 
 /* Kayıtlı fırsatları okur. Dizin kaydı KULLANILMAZ (yarış durumu). */
