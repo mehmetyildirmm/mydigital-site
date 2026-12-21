@@ -1,4 +1,4 @@
-import { BB_ONEKI, firsatSirala } from "./buyboxfirsat.js";
+import { BB_ONEKI, firsatSirala, dogrulanmisOlcum } from "./buyboxfirsat.js";
 
 const TAZELIK = 3 * 3600_000;
 export const MOBIL_BB_LIMIT = 15;
@@ -18,13 +18,16 @@ export async function mobilBuyboxOku(env, durumOku, {cursor, bildirimYetkisi=fal
   const kayitlar = await Promise.all((liste.keys || []).slice(0,MOBIL_BB_LIMIT)
     .filter(k=>k.name.startsWith(BB_ONEKI+"trendyol:")).map(k=>env.DURUM.get(k.name,"json")));
   const firsatlar = firsatSirala(kayitlar.filter(f=>f && f.pazar==="trendyol" && f.aktif!==false).map(f=>{
+    const olcum=dogrulanmisOlcum(f,durum?.buyboxOlcumler?.[f.barkod]);
+    const olculme=olcum?.olculme ?? f.olculme, fiyatZamani=olcum?.fiyatZamani ?? f.fiyatZamani;
     const guncelUrun = katalogGuncel && Object.hasOwn(katalog.urun||{},f.barkod) ? katalog.urun[f.barkod] : null;
-    const guncel = !!guncelUrun && guncelUrun.fiyat===f.bizimFiyat && guncelUrun.stok!==0
-      && taze(f.olculme,simdi) && taze(f.fiyatZamani,simdi);
+    const olcumGecerli = durum?.buyboxOlcumler == null || !!olcum;
+    const guncel = olcumGecerli && !!guncelUrun && guncelUrun.fiyat===f.bizimFiyat && guncelUrun.stok!==0
+      && taze(olculme,simdi) && taze(fiyatZamani,simdi);
     return { barkod:metin(f.barkod,80), ad:metin(f.ad), sira:sayi(f.sira),
       bizimFiyat:sayi(f.bizimFiyat), buyboxFiyat:sayi(f.buyboxFiyat), fark:sayi(f.fark),
-      farkYuzde:sayi(f.farkYuzde), stok:sayi(f.stok), olculme:tarih(f.olculme),
-      fiyatZamani:tarih(f.fiyatZamani), sinifEtiketi:metin(f.sinifEtiketi,80),
+      farkYuzde:sayi(f.farkYuzde), stok:sayi(f.stok), olculme:tarih(olculme),
+      fiyatZamani:tarih(fiyatZamani), sinifEtiketi:metin(f.sinifEtiketi,80),
       tazelik:guncel?"taze":"bayat-veya-dogrulanamadi" };
   }));
   const d = durum?.buyboxSonDilim;
