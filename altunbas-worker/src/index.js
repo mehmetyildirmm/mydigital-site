@@ -28,7 +28,7 @@ import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
 } from "./hepsiburada.js";
 import { uygulamaIstegi, accessTakimAlani } from "./uygulama.js";
 import { firsatYaz, firsatOku, firsatRet } from "./firsatlar.js";
-import { firsatlariIsle, firsatListesi, bildirimMetni, bildirimImzasi } from "./buyboxfirsat.js";
+import { firsatlariIsle, firsatBildirimiOnayla, firsatListesi, bildirimMetni, bildirimImzasi } from "./buyboxfirsat.js";
 import { mobilOzetYaz } from "./kopru.js";
 import { kuyrukOku, kuyrukIsle } from "./islem.js";
 import { uretimIstegi, uretimOtoDenetim, uretimBiletUret } from "./uretim.js";
@@ -1214,13 +1214,20 @@ async function isBuybox(env, d) {
     sayimlar: sonuc.sayimlar,
     bildirilen: sonuc.bildirilecek.length,
     bildirilmeyen: sonuc.bildirilmeyen,
+    bildirimLimitindenBekleyen: sonuc.bildirimLimitindenBekleyen,
     not: "Taranan bu DILIMDIR, magazanin tamami DEGIL.",
   };
   d.buyboxIndeks = bas + 30 >= barkodlar.length ? 0 : bas + 30;
 
   /* YALNIZCA degisen firsatlar bildirilir; her biri URUNU ADIYLA soyler. */
   for (const f of sonuc.bildirilecek) {
-    await bildirimEkle(env, ONEM.ONEMLI, bildirimImzasi(f), bildirimMetni(f));
+    const bildirim = await bildirimEkle(
+      env, ONEM.ONEMLI, bildirimImzasi(f), bildirimMetni(f));
+    /* Gece sessizliği / KV hatası halinde bildirilmiş sayma.
+       Tekrar-engellendi: aynı imza bildirim geçmişinde zaten mevcut. */
+    if (bildirim.gonderildi || bildirim.sebep === "tekrar-engellendi") {
+      await firsatBildirimiOnayla(env, f);
+    }
   }
 }
 
