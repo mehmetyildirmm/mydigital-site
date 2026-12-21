@@ -28,6 +28,7 @@ import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
 } from "./hepsiburada.js";
 import { uygulamaIstegi, accessTakimAlani } from "./uygulama.js";
 import { firsatYaz, firsatOku, firsatRet } from "./firsatlar.js";
+import { firsatlariIsle, firsatListesi, bildirimMetni, bildirimImzasi } from "./buyboxfirsat.js";
 import { mobilOzetYaz } from "./kopru.js";
 import { kuyrukOku, kuyrukIsle } from "./islem.js";
 import { uretimIstegi, uretimOtoDenetim, uretimBiletUret } from "./uretim.js";
@@ -548,7 +549,7 @@ async function saglik(env) {
        gorelim diye. Dagitim gecikmesi ile kod hatasini birbirine karistirmamak
        icin gerekli. Sir degildir; yalnizca yapilandirma ozetidir. */
     derleme: {
-      isaret: "2026-12-21-crm-dizinsiz",
+      isaret: "2026-12-21-buybox-firsat",
       accessYapilandirildi: !!(env.ACCESS_AUD && env.ACCESS_TEAM),
       accessTakimAlani: accessTakimAlani(env) || null,
       sahipEpostasiTanimli: !!env.SAHIP_EPOSTA,
@@ -1036,29 +1037,69 @@ async function isStok(env, d) {
 }
 
 async function isBuybox(env, d) {
-  /* Barkod listesi KV'de tutulur; her turda 30 barkod (3 grup) bakılır. */
-  let barkodlar = await kvOku(env, "barkodlar", null);
-  if (!barkodlar) {
+  /* 21.12.2026 YENIDEN YAZILDI. Eski surum yalnizca SAYIYORDU ("3 uründe 2.
+     siradayiz") ve bildirim imzasi tarama penceresine bagliydi, bu yuzden
+     AYNI firsat pencere kaydikca tekrar tekrar bildiriliyordu.
+     Artik firsat URUN bazinda cikarilir, parmak izi ile takip edilir ve
+     yalnizca DEGISEN firsatlar bildirilir. Fiyat ONERILMEZ, DEGISTIRILMEZ. */
+
+  /* Barkod ve FIYAT bilgisi birlikte tutulur: fiyat olmadan fark hesaplanamaz,
+     fark olmadan "firsat" diye bir sey yoktur. */
+  let bilgi = await kvOku(env, "barkodBilgi", null);
+  const bayat = !bilgi || !bilgi.zaman
+    || (Date.now() - Date.parse(bilgi.zaman)) > 6 * 60 * 60 * 1000;
+  if (bayat) {
     const r = await urunler(env, { sayfa: 0, adet: 200 });
-    barkodlar = (r.veri?.content || []).filter((p) => p.onSale && p.barcode).map((p) => p.barcode);
-    await kvYaz(env, "barkodlar", barkodlar);
+    const liste = (r.veri?.content || []).filter((p) => p.onSale && p.barcode);
+    bilgi = {
+      zaman: new Date().toISOString(),
+      urun: Object.fromEntries(liste.map((p) => [p.barcode,
+        { ad: p.title || null, fiyat: Number(p.salePrice) || null }])),
+    };
+    await kvYaz(env, "barkodBilgi", bilgi);
   }
-  const bas = (d.buyboxIndeks || 0) % Math.max(1, barkodlar.length);
+  const barkodlar = Object.keys(bilgi.urun || {});
+  if (!barkodlar.length) { d.buyboxNot = "Satista barkod bulunamadi."; return; }
+
+  const bas = (d.buyboxIndeks || 0) % barkodlar.length;
   const dilim = barkodlar.slice(bas, bas + 30);
   if (!dilim.length) { d.buyboxIndeks = 0; return; }
+
   const r = await buybox(env, { barkodlar: dilim });
-  let bizde = 0, yakin = 0;
+
+  /* Buybox yanitini, firsat motorunun bekledigi satir bicimine cevir. */
+  const satirlar = [];
   for (const g of r.gruplar || []) {
     for (const b of g.veri?.buyboxInfo || []) {
-      if (b.buyboxOrder === 1) bizde++;
-      else if (b.buyboxOrder === 2) yakin++;
+      const u = bilgi.urun[b.barcode] || {};
+      const bizim = u.fiyat ?? null;
+      const bb = Number(b.buyboxPrice) || null;
+      satirlar.push({
+        barkod: b.barcode, ad: u.ad || null, bizim, buybox: bb,
+        sira: Number(b.buyboxOrder) || null,
+        fark: bizim != null && bb != null ? Math.round((bizim - bb) * 100) / 100 : null,
+        farkYuzde: bizim != null && bb ? Math.round((bizim - bb) / bb * 1000) / 10 : null,
+        cokSatici: !!b.hasMultipleSeller,
+      });
     }
   }
-  d.buyboxSonDilim = { bas, adet: dilim.length, bizde, ikinciSirada: yakin };
+
+  const sonuc = await firsatlariIsle(env, { satirlar, pazar: "trendyol" });
+
+  d.buyboxSonDilim = {
+    bas, adet: dilim.length, okunan: satirlar.length,
+    bizde: satirlar.filter((x) => x.sira === 1).length,
+    firsat: sonuc.firsat,
+    sayimlar: sonuc.sayimlar,
+    bildirilen: sonuc.bildirilecek.length,
+    bildirilmeyen: sonuc.bildirilmeyen,
+    not: "Taranan bu DILIMDIR, magazanin tamami DEGIL.",
+  };
   d.buyboxIndeks = bas + 30 >= barkodlar.length ? 0 : bas + 30;
-  if (yakin > 0) {
-    await bildirimEkle(env, ONEM.BILGI, `buybox-2-${bas}-${yakin}`,
-      `${yakin} üründe buybox'ta 2. sıradayız. Fiyat farkı incelenmeli (fiyat değiştirilmedi).`);
+
+  /* YALNIZCA degisen firsatlar bildirilir; her biri URUNU ADIYLA soyler. */
+  for (const f of sonuc.bildirilecek) {
+    await bildirimEkle(env, ONEM.ONEMLI, bildirimImzasi(f), bildirimMetni(f));
   }
 }
 
@@ -1747,6 +1788,12 @@ const ARACLAR = [
     inputSchema: { type: "object", properties: { sayfa: { type: "number" }, adet: { type: "number" }, surum: { type: "string" } } } },
   { name: "trendyol_sorular", description: "Cevaplanmamış müşteri/ürün sorularını okur.",
     inputSchema: { type: "object", properties: { adet: { type: "number" } } } },
+  { name: "buybox_firsatlari", description: "PROAKTIF BUYBOX FIRSATLARI: buybox'u kaybettigimiz ama kazanmaya YAKIN oldugumuz urunler, fiyat farki ve sirasiyla. Siniflar: cok-yakin (%0-1), yakin (%1-3), ulasilabilir (%3-5). Bunlar OLCULEN farklardir; FIYAT ONERISI DEGILDIR ve hicbir fiyat degistirilmez. Alis maliyeti bilinmeden karlilik hesaplanamaz.",
+    inputSchema: { type: "object", properties: {
+      pazar: { type: "string", description: "trendyol veya hepsiburada" },
+      sinif: { type: "string", description: "cok-yakin, yakin, ulasilabilir" },
+      enFazla: { type: "number" },
+    } } },
   { name: "trendyol_buybox", description: "Verilen barkodlar için buybox bilgisini okur (10'arlı gruplar).",
     inputSchema: { type: "object", properties: { barkodlar: { type: "array", items: { type: "string" } } }, required: ["barkodlar"] } },
   { name: "buybox_fiyat_hesabi", description: "Buybox icin fiyat dusurmenin brut ve net kar etkisini hesaplar. Alis maliyeti verilmezse net kar HESAPLANMAZ. Fiyat degistirmez, sadece hesaplar.",
@@ -1845,6 +1892,7 @@ async function aracCalistir(env, ad, args = {}) {
     case "trendyol_iadeler": return iadeler(env, args);
     case "trendyol_urunler": return urunler(env, args);
     case "trendyol_sorular": return sorular(env, args);
+    case "buybox_firsatlari": return firsatListesi(env, args);
     case "trendyol_buybox": return buybox(env, args);
     case "buybox_fiyat_hesabi": return buyboxDegerlendir(args);
     case "tablo_siparisler": return tabloSiparisler(env, args);
