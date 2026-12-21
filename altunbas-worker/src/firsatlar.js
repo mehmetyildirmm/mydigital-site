@@ -224,12 +224,14 @@ export async function firsatYaz(env, { kayit, kimKaydetti = "sistem" } = {}) {
 
   await env.DURUM.put(kimlik, JSON.stringify(yeni));
 
-  const dizin = (await env.DURUM.get(CRM_DIZIN, "json")) || [];
-  if (!dizin.includes(kimlik)) {
-    dizin.push(kimlik);
-    if (dizin.length > CRM_AZAMI_KAYIT) dizin.shift();
-    await env.DURUM.put(CRM_DIZIN, JSON.stringify(dizin));
-  }
+  /* 21.12.2026 HATA: burada tek bir "crm:dizin" kaydina okuyup-yazilıyordu.
+     KV eventual consistent oldugu icin ardi ardina gelen yazimlar birbirinin
+     dizin guncellemesini EZIYORDU. Canlida 9 kayit yazildi, dizinde 6 gorundu:
+     uc firsat KV'de duruyordu ama okunamiyordu. Bir satis firsatinin sessizce
+     gorunmez olmasi, hic kaydedilmemesinden daha kotudur.
+     Cozum: dizin KALDIRILDI. Kayitlar zaten "crm:" onekiyle duruyor; listeleme
+     dogrudan KV'nin kendi list() ucundan yapilir. Yarıs durumu ortadan kalkar
+     cunku artik paylasilan bir yazilabilir kayit yoktur. */
 
   return {
     yazildi: true,
@@ -246,11 +248,27 @@ export async function firsatYaz(env, { kayit, kimKaydetti = "sistem" } = {}) {
 }
 
 export async function firsatOku(env, { tur = null, firsatDurumu: suz = null, enFazla = 50 } = {}) {
-  const dizin = (await env.DURUM.get(CRM_DIZIN, "json")) || [];
+  /* KV list(): yaris yok, bayat dizin yok. */
+  const anahtarlar = [];
+  let imlec;
+  do {
+    const sayfa = await env.DURUM.list({ prefix: CRM_ONEKI, cursor: imlec, limit: 1000 });
+    for (const k of sayfa.keys || []) {
+      if (k.name === CRM_DIZIN || k.name === CRM_RET) continue;
+      anahtarlar.push(k.name);
+    }
+    imlec = sayfa.list_complete ? null : sayfa.cursor;
+  } while (imlec && anahtarlar.length < CRM_AZAMI_KAYIT);
+
   const kayitlar = [];
-  for (const k of dizin.slice(-Math.min(enFazla * 3, 300))) {
+  for (const k of anahtarlar) {
     const v = await env.DURUM.get(k, "json");
     if (!v) continue;
+    /* Durum SAKLANMAZ, her okumada yeniden hesaplanir. Boylece kurallar
+       degisince eski kayitlarda bayat gerekce kalmaz. */
+    const d = firsatDurumu(v);
+    v.firsatDurumu = d.durum;
+    v.firsatDurumuNedeni = d.neden;
     if (tur && v.tur !== tur) continue;
     if (suz && v.firsatDurumu !== suz) continue;
     kayitlar.push(v);
@@ -258,12 +276,15 @@ export async function firsatOku(env, { tur = null, firsatDurumu: suz = null, enF
   kayitlar.sort((a, b) => String(b.sonGuncelleme).localeCompare(String(a.sonGuncelleme)));
   const kesilen = kayitlar.slice(0, enFazla);
   return {
-    toplamKayit: dizin.length,
+    toplamKayit: anahtarlar.length,
+    suzmedenSonra: kayitlar.length,
     donen: kesilen.length,
+    kaynak: "KV list() — dizin kaydi KULLANILMIYOR (yaris durumu nedeniyle kaldirildi)",
     sayimlar: {
       aktif: kayitlar.filter((x) => x.firsatDurumu === "aktif").length,
       dogrulamaBekliyor: kayitlar.filter((x) => x.firsatDurumu === "dogrulama-bekliyor").length,
       aktifDegil: kayitlar.filter((x) => x.firsatDurumu === "aktif-degil").length,
+      iletisimKapali: kayitlar.filter((x) => x.firsatDurumu === "iletisim-kapali").length,
     },
     uyari: "Bunlar ARAŞTIRILMIŞ fırsatlardır, alınmış sipariş DEĞİLDİR. Daire sayısından ciro türetilmemiştir.",
     kayitlar: kesilen,
