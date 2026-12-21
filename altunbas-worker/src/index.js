@@ -547,7 +547,7 @@ async function saglik(env) {
        gorelim diye. Dagitim gecikmesi ile kod hatasini birbirine karistirmamak
        icin gerekli. Sir degildir; yalnizca yapilandirma ozetidir. */
     derleme: {
-      isaret: "2026-12-21-stok-arama",
+      isaret: "2026-12-21-arama-ezilme-duzeltmesi",
       accessYapilandirildi: !!(env.ACCESS_AUD && env.ACCESS_TEAM),
       accessTakimAlani: accessTakimAlani(env) || null,
       sahipEpostasiTanimli: !!env.SAHIP_EPOSTA,
@@ -1661,29 +1661,34 @@ async function tabloStok(env, { dilim = null, dilimBoyu = 150, satirsiz = false,
        Ozet sayilar YUKARIDA tum satirlardan hesaplandi ve DEGISMEZ; arama
        yalnizca donen satir listesini daraltir. Boylece bir kampanya urununun
        magazada olup olmadigi tek cagri ile dogrulanir, 6 dilim okumadan. */
+    /* 21.12.2026 HATA: bu blok once geliyordu ve asagidaki satirlar anahtarini
+       ayni nesnede TEKRAR tanimlayan dilimleme blogu onu EZIYORDU (JSON'da son
+       anahtar kazanir): arama 4 kayit buldu, yanit 602 kaydin tamamini dondu.
+       Cozum: arama varsa dondurulecek satirlarin KAYNAGI aranan olur, ve
+       satirlar anahtari tek bir yerde yazilir. */
     ...(aranan ? {
       arama: String(ara),
       aramaBulunan: aranan.length,
       aramaNotu: aranan.length
         ? "Bu satirlar ARAMA sonucudur; yukaridaki ozet sayilar MAGAZANIN TAMAMINA aittir."
         : "Arama bu terimle hicbir varyant bulamadi. Urun magazada OLMAYABILIR ya da adi baska yazilmis olabilir.",
-      satirlar: aranan.slice(0, 60),
-      aramaKirpildi: aranan.length > 60,
     } : {}),
     dilimBoyu,
     dilimSayisi: Math.max(1, Math.ceil(satirlar.length / dilimBoyu)),
     dilim: dilim == null ? null : Number(dilim),
     ...(satirsiz
-      ? { satirlar: [], satirNotu: `Satırlar istenmedi. ${satirlar.length} varyant için dilim parametresini kullan.` }
+      ? { satirlar: [], satirNotu: `Satırlar istenmedi. ${(aranan || satirlar).length} varyant için dilim parametresini kullan.` }
       : dilim == null
-        ? { satirlar }
+        ? { satirlar: (aranan || satirlar).slice(0, aranan ? 60 : undefined),
+            ...(aranan && aranan.length > 60 ? { aramaKirpildi: true } : {}) }
         : (() => {
+            const kaynak = aranan || satirlar;
             const b = Number(dilim) * dilimBoyu;
-            const parca = satirlar.slice(b, b + dilimBoyu);
+            const parca = kaynak.slice(b, b + dilimBoyu);
             return {
               satirlar: parca,
-              satirAraligi: parca.length ? `${b + 1}-${b + parca.length} / ${satirlar.length}` : `boş dilim (${satirlar.length} satır var)`,
-              sonDilim: b + dilimBoyu >= satirlar.length,
+              satirAraligi: parca.length ? `${b + 1}-${b + parca.length} / ${kaynak.length}` : `boş dilim (${kaynak.length} satır var)`,
+              sonDilim: b + dilimBoyu >= kaynak.length,
             };
           })()),
   };
