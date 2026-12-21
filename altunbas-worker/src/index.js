@@ -549,7 +549,7 @@ async function saglik(env) {
        gorelim diye. Dagitim gecikmesi ile kod hatasini birbirine karistirmamak
        icin gerekli. Sir degildir; yalnizca yapilandirma ozetidir. */
     derleme: {
-      isaret: "2026-12-21-bos-onbellek-bayat",
+      isaret: "2026-12-21-buybox-tam-kapsam",
       accessYapilandirildi: !!(env.ACCESS_AUD && env.ACCESS_TEAM),
       accessTakimAlani: accessTakimAlani(env) || null,
       sahipEpostasiTanimli: !!env.SAHIP_EPOSTA,
@@ -1086,8 +1086,21 @@ async function isBuybox(env, d) {
     || (Date.now() - Date.parse(bilgi.zaman)) > 6 * 60 * 60 * 1000;
   let urunYaniti = null;
   if (bayat) {
-    const r = await urunler(env, { sayfa: 0, adet: 100 });
-    const icerik = r.veri?.content || [];
+    /* 21.12.2026: TEK SAYFA YETMIYOR. Ilk surum yalnizca sayfa 0'i okuyordu
+       ve onbellekte 79 barkod birikiyordu; oysa satista 251 urun var. Yani
+       otomasyon magazanin yalnizca ucte birini goruyordu ve bunu hicbir yerde
+       soylemiyordu. Artik sayfalar dolasiliyor; alt istek butcesi icin en
+       fazla 4 sayfa (400 urun) okunur ve kapsam ACIKCA raporlanir. */
+    const icerik = [];
+    let r = null, sayfaSayisi = 1, kesildi = false;
+    for (let sy = 0; sy < sayfaSayisi && sy < 4; sy++) {
+      r = await urunler(env, { sayfa: sy, adet: 100 });
+      if (r.durum !== 200) { kesildi = true; break; }
+      const parca = r.veri?.content || [];
+      icerik.push(...parca);
+      sayfaSayisi = Number(r.veri?.totalPages) || 1;
+      if (sayfaSayisi > 4) kesildi = true;
+    }
     /* 21.12.2026 HATA: burada p.barcode / p.salePrice / p.onSale okunuyordu.
        Bunlar V1 alan adlaridir. V2 servisi ayni verileri variants[] icinde
        verir (v.barcode, v.price.salePrice, v.onSale), bu yuzden her alan
@@ -1096,7 +1109,12 @@ async function isBuybox(env, d) {
        kendi okumami yazmak yerine ONU kullanmaliydim. */
     const satir = icerik.flatMap((u) => urunSatirlari(u));
     urunYaniti = {
-      httpDurum: r.durum ?? null, surum: r.surum || null,
+      httpDurum: r?.durum ?? null, surum: r?.surum || null,
+      okunanSayfa: Math.min(sayfaSayisi, 4), toplamSayfa: sayfaSayisi,
+      kapsamTam: !kesildi,
+      kapsamNotu: kesildi
+        ? "Urun listesi EKSIK okundu; onbellekteki barkod sayisi magazanin TAMAMI DEGILDIR."
+        : "Urun listesinin tamami okundu.",
       donenUrun: icerik.length, cikanVaryant: satir.length,
       satistaOlan: satir.filter((x) => x.satista).length,
       barkodlu: satir.filter((x) => x.barkod).length,
@@ -1118,6 +1136,7 @@ async function isBuybox(env, d) {
     }
     bilgi = {
       zaman: new Date().toISOString(),
+      kapsamTam: !kesildi,
       urun: Object.fromEntries(liste.map((x) => [x.barkod,
         { ad: x.ad || null, fiyat: Number(x.fiyat) || null, stok: x.stok ?? null }])),
     };
@@ -1172,6 +1191,10 @@ async function isBuybox(env, d) {
       ? null
       : "Buybox servisi cagrildi ama HIC satir donmedi; taranamadi.",
     toplamBarkod: barkodlar.length,
+    barkodKapsamiTam: bilgi.kapsamTam !== false,
+    kapsamUyarisi: bilgi.kapsamTam === false
+      ? "Onbellekteki barkod listesi EKSIK; bu sayi magazanin TAMAMI DEGILDIR."
+      : null,
     bas, adet: dilim.length, okunan: satirlar.length,
     /* Fiyati bulunamayan urun sayisi: bu sifirdan buyukse firsat uretilememesi
        "firsat yok" demek DEGILDIR, "hesaplanamadi" demektir. Ikisi karistirilmaz. */
