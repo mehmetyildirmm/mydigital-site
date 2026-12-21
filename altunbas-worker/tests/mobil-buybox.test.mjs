@@ -73,3 +73,16 @@ test("mobile JS compiles and service worker ignores private paths",async()=>{
     handlers.fetch({request:new Request("https://example.test/uygulama/"+path),respondWith:()=>assert.fail("private cached")});
   }
 });
+
+test("verified unchanged opportunity stays fresh without rewriting the record; mismatching measurement fails closed",async()=>{
+  const {olcumImzasi}=await import("../src/buyboxfirsat.js");
+  const {env,data}=fixture();
+  data["firsat:bb:trendyol:123"]={...good,olculme:new Date(now-4*3600_000).toISOString(),fiyatZamani:new Date(now-4*3600_000).toISOString()};
+  const o={iz:olcumImzasi(good),zaman:date,fiyatZamani:date};
+  const s=async()=>({buyboxOlcumler:{"123":o}});
+  const r=await mobilBuyboxOku(env,s,{simdi:now});
+  assert.equal(r.firsatlar[0].tazelik,"taze");
+  assert.equal(r.firsatlar[0].olculme,date);
+  o.iz="different";
+  assert.equal((await mobilBuyboxOku(env,s,{simdi:now})).firsatlar[0].tazelik,"bayat-veya-dogrulanamadi");
+});
