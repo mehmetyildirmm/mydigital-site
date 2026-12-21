@@ -505,6 +505,39 @@ async function saglik(env) {
       sitEksikSecretlar: hbEksikSecretlar(env),
       not: "SIT test ortamıdır, canlı mağaza verisi DEĞİLDİR.",
       sitYoklama: hbYoklama,
+      /* 21.12.2026 — CANLI YOKLAMA SONUCU.
+         Yukaridaki "canli: yapilandirildi" alani yalnizca Secret'larin VAR
+         oldugunu soyler; baglantinin CALISTIGINI SOYLEMEZ. Mehmet Bey ofiste
+         HB'nin aktif gorunmemesini sordugunda sebep buydu: hicbir yerde
+         OLCULMUS bir canli durum yoktu. Zamanlayicidaki hbCanli isi 15 dakikada
+         bir gercek bir GET yapiyor; sonucu burada aynen raporlaniyor. */
+      canliYoklama: (() => {
+        if (!hbCanliYapilandirildi(env)) {
+          return { durum: "yapilandirilmadi", olculdu: false,
+                   not: "Canli kimlikler tanimli degil." };
+        }
+        const sk = durum.hbCanliSonKontrol || null;
+        const yas = sk ? Math.floor((Date.now() - new Date(sk).getTime()) / 60000) : null;
+        return {
+          durum: durum.hbCanliDurum || "yoklama-bekleniyor",
+          olculdu: durum.hbCanliDurum === "ok" || durum.hbCanliDurum === "hata",
+          httpDurum: durum.hbCanliHttp ?? null,
+          sureMs: durum.hbCanliSureMs ?? null,
+          ilan: durum.hbCanliIlan ?? null,
+          dogrulananServis: durum.hbCanliDogrulananServis ?? null,
+          servisAyrinti: durum.hbCanliServisAyrinti || null,
+          sonKontrol: sk,
+          sonDeneme: durum.hbCanliSonDeneme || null,
+          yasDakika: yas,
+          tazelik: yas === null ? "kontrol-yok"
+                 : yas <= 20 ? "taze" : yas <= 60 ? "gecikmeli" : "bayat",
+          not: durum.hbCanliNot
+            || "Yoklama henuz calismadi. Is 15 dakikada bir calisir (faz 7).",
+          uyari: "BASARISIZ denemede sonKontrol GUNCELLENMEZ; sonDeneme ayri tutulur. "
+               + "dogrulananServis, o turda GERCEKTEN cagrilip 200 donen servis sayisidir, "
+               + "dokumante edilmis servis sayisi DEGILDIR.",
+        };
+      })(),
       /* geriye dönük uyum: panel bu alanı okuyor */
       baglanti: hbCanliYapilandirildi(env)
         ? (hbYapilandirildi(env) ? "canli-ve-sit-hazir" : "canli-hazir")
@@ -514,7 +547,7 @@ async function saglik(env) {
        gorelim diye. Dagitim gecikmesi ile kod hatasini birbirine karistirmamak
        icin gerekli. Sir degildir; yalnizca yapilandirma ozetidir. */
     derleme: {
-      isaret: "2026-12-21-hb-canli-yoklama",
+      isaret: "2026-12-21-hb-yoklama-saglikta",
       accessYapilandirildi: !!(env.ACCESS_AUD && env.ACCESS_TEAM),
       accessTakimAlani: accessTakimAlani(env) || null,
       sahipEpostasiTanimli: !!env.SAHIP_EPOSTA,
