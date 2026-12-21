@@ -28,7 +28,7 @@ import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
 } from "./hepsiburada.js";
 import { uygulamaIstegi, accessTakimAlani } from "./uygulama.js";
 import { firsatYaz, firsatOku, firsatRet } from "./firsatlar.js";
-import { firsatlariIsle, firsatListesi, bildirimMetni, bildirimImzasi } from "./buyboxfirsat.js";
+import { firsatlariIsle, firsatBildirimiOnayla, firsatListesi, bildirimMetni, bildirimImzasi, katalogSayfasi, buyboxYazmaButcesi } from "./buyboxfirsat.js";
 import { mobilOzetYaz } from "./kopru.js";
 import { kuyrukOku, kuyrukIsle } from "./islem.js";
 import { uretimIstegi, uretimOtoDenetim, uretimBiletUret } from "./uretim.js";
@@ -549,7 +549,7 @@ async function saglik(env) {
        gorelim diye. Dagitim gecikmesi ile kod hatasini birbirine karistirmamak
        icin gerekli. Sir degildir; yalnizca yapilandirma ozetidir. */
     derleme: {
-      isaret: "2026-12-21-kapsam-bilinmiyor",
+      isaret: "2026-12-21-buybox-mobil-butce",
       accessYapilandirildi: !!(env.ACCESS_AUD && env.ACCESS_TEAM),
       accessTakimAlani: accessTakimAlani(env) || null,
       sahipEpostasiTanimli: !!env.SAHIP_EPOSTA,
@@ -1032,6 +1032,13 @@ async function isStok(env, d) {
   for (const u of (r.veri?.content || [])) {
     for (const s of urunSatirlari(u)) satirlar.push(s);
   }
+  // Buybox reuses the already fetched stock pages, without extra API calls.
+  const katalog = katalogSayfasi(d.buyboxKatalogTaslak, {
+    sayfa, toplamSayfa:sayfaSayisi, toplamUrun:r.veri?.totalElements == null ? null : Number(r.veri.totalElements),
+    urunSayisi:r.veri?.content?.length || 0, surum, satirlar
+  });
+  d.buyboxKatalogTaslak = katalog.taslak;
+  if (katalog.bilgi) await kvYaz(env, "barkodBilgi", katalog.bilgi);
   const az = satirlar.filter(KRITIK_STOK).length;
   d.stokAzSayfa = { ...(d.stokAzSayfa || {}), [sayfa]: az };
   /* Yalnızca bu dönemin sayfaları toplanır; aralık dışı eski anahtarlar atılır. */
@@ -1073,99 +1080,32 @@ async function isBuybox(env, d) {
     };
   };
 
-  let bilgi = await kvOku(env, "barkodBilgi", null);
-  /* 21.12.2026: BOS ONBELLEK GECERLI ONBELLEK DEGILDIR.
-     Onceki surum bos bir listeyi tazelik damgasiyla yazmisti. Bos sonucu bir
-     daha yazmamak yeterli degildi: ZATEN YAZILMIS olan kayit 6 saat boyunca
-     "taze" sayildigi icin is kendini kilitlemeye devam etti. Sistem kendi
-     kendini iyilestirmeli; elle temizlik beklememeli.
-     Artik icinde tek urun olmayan onbellek, yasi ne olursa olsun BAYAT
-     sayilir ve yeniden cekilir. */
-  const onbellekUrunSayisi = Object.keys(bilgi?.urun || {}).length;
-  const bayat = !bilgi || !bilgi.zaman || onbellekUrunSayisi === 0
-    || (Date.now() - Date.parse(bilgi.zaman)) > 6 * 60 * 60 * 1000;
-  let urunYaniti = null;
-  if (bayat) {
-    /* 21.12.2026: TEK SAYFA YETMIYOR. Ilk surum yalnizca sayfa 0'i okuyordu
-       ve onbellekte 79 barkod birikiyordu; oysa satista 251 urun var. Yani
-       otomasyon magazanin yalnizca ucte birini goruyordu ve bunu hicbir yerde
-       soylemiyordu. Artik sayfalar dolasiliyor; alt istek butcesi icin en
-       fazla 4 sayfa (400 urun) okunur ve kapsam ACIKCA raporlanir. */
-    const icerik = [];
-    let r = null, sayfaSayisi = 1, kesildi = false;
-    for (let sy = 0; sy < sayfaSayisi && sy < 4; sy++) {
-      r = await urunler(env, { sayfa: sy, adet: 100 });
-      if (r.durum !== 200) { kesildi = true; break; }
-      const parca = r.veri?.content || [];
-      icerik.push(...parca);
-      sayfaSayisi = Number(r.veri?.totalPages) || 1;
-      if (sayfaSayisi > 4) kesildi = true;
-    }
-    /* 21.12.2026 HATA: burada p.barcode / p.salePrice / p.onSale okunuyordu.
-       Bunlar V1 alan adlaridir. V2 servisi ayni verileri variants[] icinde
-       verir (v.barcode, v.price.salePrice, v.onSale), bu yuzden her alan
-       undefined donuyordu ve listede tek urun kalmiyordu.
-       Zaten iki surumu de dogru okuyan urunSatirlari() yardimcisi vardi;
-       kendi okumami yazmak yerine ONU kullanmaliydim. */
-    const satir = icerik.flatMap((u) => urunSatirlari(u));
-    urunYaniti = {
-      httpDurum: r?.durum ?? null, surum: r?.surum || null,
-      okunanSayfa: Math.min(sayfaSayisi, 4), toplamSayfa: sayfaSayisi,
-      kapsamTam: !kesildi,
-      kapsamNotu: kesildi
-        ? "Urun listesi EKSIK okundu; onbellekteki barkod sayisi magazanin TAMAMI DEGILDIR."
-        : "Urun listesinin tamami okundu.",
-      donenUrun: icerik.length, cikanVaryant: satir.length,
-      satistaOlan: satir.filter((x) => x.satista).length,
-      barkodlu: satir.filter((x) => x.barkod).length,
-      fiyatli: satir.filter((x) => Number(x.fiyat) > 0).length,
-    };
-    const liste = satir.filter((x) => x.satista && x.barkod && Number(x.fiyat) > 0);
-
-    /* BOS SONUC ASLA ONBELLEGE YAZILMAZ. Onceki surum bos listeyi yazdi;
-       bos onbellek 6 saat "taze" sayildigi icin is kendi kendini kilitledi
-       ve bir daha hic urun cekmedi. Bir onbellek, isi susturacaksa
-       yazilmamalidir. */
-    if (!liste.length) {
-      bitir("urun-okunamadi",
-        "Urun servisinden kullanilabilir urun cikarilamadi (satista + barkodlu + fiyatli). "
-        + "Bos sonuc ONBELLEGE YAZILMADI; sonraki tur yeniden deneyecek. "
-        + "Bu 'firsat yok' DEMEK DEGILDIR, hicbir sey TARANAMADI demektir.",
-        { urunYaniti });
-      return;
-    }
-    bilgi = {
-      zaman: new Date().toISOString(),
-      kapsamTam: !kesildi,
-      urun: Object.fromEntries(liste.map((x) => [x.barkod,
-        { ad: x.ad || null, fiyat: Number(x.fiyat) || null, stok: x.stok ?? null }])),
-    };
-    await kvYaz(env, "barkodBilgi", bilgi);
+  const bilgi = await kvOku(env, "barkodBilgi", null);
+  const yas = Date.now() - Date.parse(bilgi?.baslangic);
+  if (bilgi?.surum !== 2 || !Number.isFinite(yas) || yas > 3 * 3600_000) {
+    bitir("katalog-bekleniyor", "Tam stok turundan güncel katalog bekleniyor; eski/eksik önbellek kullanılmadı.",
+      {okunanSayfa:d.buyboxKatalogTaslak?.sonraki ?? 0, toplamSayfa:d.stokSayfaSayisi ?? null});
+    return;
   }
-  const barkodlar = Object.keys(bilgi.urun || {});
+  const barkodlar = Object.keys(bilgi.urun || {}).sort();
   if (!barkodlar.length) {
-    bitir("barkod-yok",
-      "Urun servisinden satista ve barkodlu urun gelmedi; taranacak barkod YOK. "
-      + "Bu 'firsat yok' DEMEK DEGILDIR, hicbir sey TARANAMADI demektir.",
-      { urunYaniti, barkodBilgiZamani: bilgi?.zaman ?? null, onbellekUrunSayisi });
+    bitir("barkod-yok", "Son tamamlanan stok turunda satışta barkodlu ürün bulunamadı.",
+      {barkodKapsamiTam:bilgi.kapsamTam});
     return;
   }
-
-  const bas = (d.buyboxIndeks || 0) % barkodlar.length;
+  const sonBarkod = d.buyboxSonBarkod;
+  const sonraki = sonBarkod ? barkodlar.findIndex(b => b > sonBarkod) : 0;
+  const bas = sonraki < 0 ? 0 : sonraki;
   const dilim = barkodlar.slice(bas, bas + 30);
-  if (!dilim.length) {
-    d.buyboxIndeks = 0;
-    bitir("dilim-bos", "Dilim indeksi listenin sonunu gecmisti; bastan baslanacak.",
-      { bas, toplamBarkod: barkodlar.length });
-    return;
-  }
 
   const r = await buybox(env, { barkodlar: dilim });
 
   /* Buybox yanitini, firsat motorunun bekledigi satir bicimine cevir. */
   const satirlar = [];
   for (const g of r.gruplar || []) {
+    if (g.durum !== 200) continue;
     for (const b of g.veri?.buyboxInfo || []) {
+      if (!dilim.includes(b.barcode)) continue;
       const u = bilgi.urun[b.barcode] || {};
       const bizim = u.fiyat ?? null;
       const stok = u.stok ?? null;
@@ -1177,19 +1117,33 @@ async function isBuybox(env, d) {
         farkYuzde: bizim != null && bb ? Math.round((bizim - bb) / bb * 1000) / 10 : null,
         cokSatici: !!b.hasMultipleSeller,
         ikinciFiyat: b.secondBuyboxPrice ?? null,
-        stok,
+        stok, fiyatZamani: u.fiyatZamani ?? null,
       });
     }
   }
 
-  const sonuc = await firsatlariIsle(env, { satirlar, pazar: "trendyol" });
+  // Duplicate API rows must not inflate the coverage count or emit repeated alerts.
+  const benzersiz = [...new Map(satirlar.map(x=>[x.barkod,x])).values()];
+  satirlar.length = 0;
+  satirlar.push(...benzersiz);
+  const gun=istanbulGunu();
+  const butce=buyboxYazmaButcesi(d,gun,d.kvGunluk?.gun===gun ? d.kvGunluk.yazma : 0);
+  const yaz=async(k,v)=>{
+    if (butce.kalan()<1) return false;
+    await kvYaz(env,k,v); butce.harca(); return true;
+  };
+  const sonuc = await firsatlariIsle(env, { satirlar, pazar: "trendyol", yaz });
+  // Keep verification in the existing status document, without timestamp-only
+  // KV puts per product. Invalid/failed measurements invalidate their slice.
+  const olcumler=Object.fromEntries(Object.entries(d.buyboxOlcumler||{}).filter(([k])=>Object.hasOwn(bilgi.urun,k)&&!dilim.includes(k)));
+  for (const o of sonuc.olcumler) olcumler[o.barkod]=o;
+  d.buyboxOlcumler=olcumler;
 
   d.buyboxSonDilim = {
     zaman: new Date().toISOString(),
-    durum: satirlar.length ? "tarandi" : "yanit-bos",
-    aciklama: satirlar.length
-      ? null
-      : "Buybox servisi cagrildi ama HIC satir donmedi; taranamadi.",
+    durum: satirlar.length === dilim.length ? "tarandi" : satirlar.length ? "kismi" : "yanit-bos",
+    aciklama: satirlar.length === dilim.length ? null : "Buybox yanıtı eksik; bu dilimin tamamı taranmadı.",
+    katalogZamani:bilgi.zaman,
     toplamBarkod: barkodlar.length,
     /* 21.12.2026: BILINMEYEN KAPSAM "TAM" SAYILMAZ. Cok sayfali okuma
        dagitildiktan sonra onbellek hala tek sayfalik eski kayitti (79 barkod)
@@ -1212,15 +1166,30 @@ async function isBuybox(env, d) {
     bizde: satirlar.filter((x) => x.sira === 1).length,
     firsat: sonuc.firsat,
     sayimlar: sonuc.sayimlar,
-    bildirilen: sonuc.bildirilecek.length,
+    bildirilen: 0,
+    gecmisteZatenBildirilen: 0,
+    kapanan: sonuc.kapanan,
+    yazmaButcesiBekleyen: sonuc.butceBekleyen,
+    ekYazmaButcesiKalan: butce.kalan(),
     bildirilmeyen: sonuc.bildirilmeyen,
+    bildirimLimitindenBekleyen: sonuc.bildirimLimitindenBekleyen,
     not: "Taranan bu DILIMDIR, magazanin tamami DEGIL.",
   };
-  d.buyboxIndeks = bas + 30 >= barkodlar.length ? 0 : bas + 30;
+  d.buyboxSonBarkod = dilim.at(-1);
 
   /* YALNIZCA degisen firsatlar bildirilir; her biri URUNU ADIYLA soyler. */
   for (const f of sonuc.bildirilecek) {
-    await bildirimEkle(env, ONEM.ONEMLI, bildirimImzasi(f), bildirimMetni(f));
+    if (butce.kalan()<2) { d.buyboxSonDilim.yazmaButcesiBekleyen++; continue; }
+    const bildirim = await bildirimEkle(
+      env, ONEM.ONEMLI, bildirimImzasi(f), bildirimMetni(f));
+    /* Gece sessizliği / KV hatası halinde bildirilmiş sayma.
+       Tekrar-engellendi: aynı imza bildirim geçmişinde zaten mevcut. */
+    if (bildirim.gonderildi || bildirim.sebep === "tekrar-engellendi") {
+      if (bildirim.gonderildi) butce.harca();
+      await firsatBildirimiOnayla(env, f, Date.now(), yaz);
+      if (bildirim.gonderildi) d.buyboxSonDilim.bildirilen++;
+      else d.buyboxSonDilim.gecmisteZatenBildirilen++;
+    }
   }
 }
 
@@ -1917,7 +1886,7 @@ const ARACLAR = [
     } } },
   { name: "trendyol_buybox", description: "Verilen barkodlar için buybox bilgisini okur (10'arlı gruplar).",
     inputSchema: { type: "object", properties: { barkodlar: { type: "array", items: { type: "string" } } }, required: ["barkodlar"] } },
-  { name: "buybox_fiyat_hesabi", description: "Buybox icin fiyat dusurmenin brut ve net kar etkisini hesaplar. Alis maliyeti verilmezse net kar HESAPLANMAZ. Fiyat degistirmez, sadece hesaplar.",
+  { name: "buybox_fiyat_hesabi", description: "Buybox farkini ve sadece maliyet, komisyon, kargo VERILDIYSE varsayimsal katki senaryosunu hesaplar. Fiyat onerisi, net kar ve fiyat degisikligi YOK.",
     inputSchema: { type: "object", properties: { bizimFiyat: { type: "number" }, buyboxFiyat: { type: "number" }, komisyonOrani: { type: "number" }, alisMaliyeti: { type: "number" }, kargoMaliyeti: { type: "number" } }, required: ["bizimFiyat","buyboxFiyat","komisyonOrani"] } },
   { name: "tablo_siparisler", description: "Panel icin TAM siparis tablosu. DIKKAT: Trendyol suzgeci lastModifiedDate'e gore calisir, bu yuzden eski tarihli ama bugun durumu degisen siparisler de doner. Gun ayrimi icin satirdaki siparisTarihi alanina ve ozetteki penceredeOlusan/penceredeGuncellenen sayilarina bak. Tutarlar brut cirodur, net kar DEGILDIR.",
     inputSchema: { type: "object", properties: { baslangic: { type: "number" }, bitis: { type: "number" } } } },
@@ -2013,7 +1982,7 @@ async function aracCalistir(env, ad, args = {}) {
     case "trendyol_iadeler": return iadeler(env, args);
     case "trendyol_urunler": return urunler(env, args);
     case "trendyol_sorular": return sorular(env, args);
-    case "buybox_firsatlari": return firsatListesi(env, args);
+    case "buybox_firsatlari": return firsatListesi(env, {...args,olcumler:(await kvOku(env,"durum",{})).buyboxOlcumler});
     case "trendyol_buybox": return buybox(env, args);
     case "buybox_fiyat_hesabi": return buyboxDegerlendir(args);
     case "tablo_siparisler": return tabloSiparisler(env, args);

@@ -28,7 +28,28 @@
 export const BB_ONEKI = "firsat:bb:";
 export const BB_SESSIZLIK_MS = 12 * 60 * 60 * 1000;  /* aynı fırsat 12 saat içinde tekrar bildirilmez */
 export const BB_AZAMI_KAYIT = 400;
-export const BB_AZAMI_BILDIRIM = 3;                  /* bir turda en fazla 3 bildirim */
+export const VERI_TAZELIK_MS = 3 * 60 * 60 * 1000;
+export const BB_AZAMI_BILDIRIM = 3;
+export const BB_GUNLUK_EK_YAZMA = 160;
+/* Deterministic budget; count only extra Buybox writes, not the existing
+   scheduled status write. The global counter is a conservative secondary guard,
+   not an account-wide guarantee. */
+export function buyboxYazmaButcesi(d, gun, toplam=0) {
+  const eski=d.buyboxYazmaButcesi;
+  let n=eski?.gun===gun ? Number(eski.adet)||0 : 0;
+  return {
+    kalan:()=>Math.max(0,Math.min(BB_GUNLUK_EK_YAZMA-n,700-toplam)),
+    harca:()=>{n++; toplam++; d.buyboxYazmaButcesi={gun,adet:n};}
+  };
+}
+// Exact observed values, NOT a rounded notification fingerprint.
+export function olcumImzasi(f) {
+  return JSON.stringify([f.bizimFiyat,f.buyboxFiyat,f.sira,f.stok,f.fark,f.farkYuzde]);
+}
+export function dogrulanmisOlcum(f, olcum) {
+  if (!olcum || olcum.iz!==olcumImzasi(f)) return null;
+  return {olculme:olcum.zaman,fiyatZamani:olcum.fiyatZamani};
+}                  /* bir turda en fazla 3 bildirim */
 
 /* Yakınlık sınıfları: buybox fiyatının ne kadar üstündeyiz.
    Mehmet Bey'in istediği %0-1 / %1-3 / %3-5 ayrımı. */
@@ -48,8 +69,8 @@ export function sinifBul(farkYuzde) {
 /* Bir buybox satırından fırsat kaydı. Fırsat DEĞİLSE null döner. */
 export function firsatCikar(satir, pazar = "trendyol") {
   if (!satir || !satir.barkod) return null;
-  if (satir.sira === 1) return null;                  /* buybox zaten bizde */
-  if (satir.bizim == null || satir.buybox == null) return null;
+  if (!Number.isInteger(satir.sira) || satir.sira <= 1 || satir.stok === 0) return null;                  /* buybox zaten bizde */
+  if (!(satir.bizim > 0) || !(satir.buybox > 0)) return null;
   const sinif = sinifBul(satir.farkYuzde);
   if (!sinif) return null;
 
@@ -64,6 +85,7 @@ export function firsatCikar(satir, pazar = "trendyol") {
     sira: satir.sira ?? null,
     cokSatici: !!satir.cokSatici,
     stok: satir.stok ?? null,
+    fiyatZamani: satir.fiyatZamani ?? null,
     rakipFiyat: satir.ikinciFiyat ?? null,
     sinif: sinif.ad,
     sinifEtiketi: sinif.etiket,
@@ -93,50 +115,89 @@ export function firsatSirala(firsatlar) {
   });
 }
 
-/* Fırsatları kaydeder ve YALNIZCA değişenleri bildirilecek diye işaretler. */
-export async function firsatlariIsle(env, { satirlar = [], pazar = "trendyol", simdi = Date.now() } = {}) {
+/* KV tasarrufu: aynı fırsat her taramada tekrar yazılmaz.
+ * Bildirim üst limiti aşılırsa bekleyen fırsat kayıtta kalır.
+ * Bildirim ancak gerçekten kaydedildikten sonra onaylanır. */
+export async function firsatlariIsle(env, { satirlar = [], pazar = "trendyol", simdi = Date.now(), yaz = (k,v) => env.DURUM.put(k, JSON.stringify(v)) } = {}) {
   const cikarilan = [];
+  const zaman = new Date(simdi).toISOString();
+  let kapanan = 0, butceBekleyen = 0;
+  const olcumler = [];
   for (const s of satirlar) {
     const f = firsatCikar(s, pazar);
-    if (f) cikarilan.push(f);
+    if (f) { cikarilan.push({...f, olculme: zaman}); continue; }
+    // Missing prices or rank are not evidence that an opportunity disappeared.
+    if (!s?.barkod || !Number.isInteger(s.sira) || s.sira < 1 ||
+        !(s.bizim > 0) || !(s.buybox > 0) || !Number.isFinite(s.farkYuzde)) continue;
+    const anahtar = BB_ONEKI + pazar + ":" + s.barkod;
+    const onceki = await env.DURUM.get(anahtar, "json");
+    if (onceki && onceki.aktif !== false) {
+      if (await yaz(anahtar, {...onceki, aktif: false, kapanma: zaman,
+        bildirimBekliyor: false, kapanmaNedeni: "son ölçümde fırsat değil"}) === false) butceBekleyen++;
+      else kapanan++;
+    }
   }
   const sirali = firsatSirala(cikarilan);
+  const bekleyen = [];
+  let degismeyen = 0;
+  let yeniVeyaDegisen = 0;
 
-  const bildirilecek = [];
-  const degismeyen = [];
   for (const f of sirali.slice(0, BB_AZAMI_KAYIT)) {
     const anahtar = BB_ONEKI + f.pazar + ":" + f.barkod;
     const onceki = await env.DURUM.get(anahtar, "json");
     const iz = parmakIzi(f);
-    const ayniMi = onceki && onceki.parmakIzi === iz;
-    const sessizlikGecti = !onceki?.sonBildirim
-      || (simdi - Date.parse(onceki.sonBildirim)) > BB_SESSIZLIK_MS;
+    const degisti = !onceki || onceki.aktif === false || onceki.parmakIzi !== iz;
+    let kayit;
 
-    /* AYNI fırsat, değişmemişse ve sessizlik süresi dolmamışsa BİLDİRİLMEZ. */
-    const bildirilsin = !ayniMi || sessizlikGecti;
+    if (degisti) {
+      yeniVeyaDegisen++;
+      kayit = {
+        ...f,
+        aktif: true,
+        parmakIzi: iz,
+        ilkGorulme: onceki?.ilkGorulme || f.olculme,
+        bildirimSurumu: (onceki?.bildirimSurumu || 0) + 1,
+        /* Artık her tarama değil, yalnızca parmak izi değişikliği sayılır. */
+        gorulmeSayisi: (onceki?.gorulmeSayisi || 0) + 1,
+        oncekiFarkYuzde: onceki ? onceki.farkYuzde ?? null : null,
+        sonBildirim: null,
+        bildirimBekliyor: true,
+        degisti: !!onceki,
+      };
+      if (await yaz(anahtar, kayit) === false) {butceBekleyen++; continue;}
+    } else {
+      const alanlar = ["ad","bizimFiyat","buyboxFiyat","fark","farkYuzde","stok","rakipFiyat","sinif","cokSatici"];
+      const veriDegisti = alanlar.some(k => onceki[k] !== f[k]);
+      kayit = onceki;
+      if (veriDegisti) {
+        kayit = {...onceki, ...f, aktif: true};
+        if (await yaz(anahtar, kayit) === false) {butceBekleyen++; continue;}
+      }
+      degismeyen++;
+    }
 
-    const kayit = {
-      ...f,
-      parmakIzi: iz,
-      ilkGorulme: onceki?.ilkGorulme || f.olculme,
-      gorulmeSayisi: (onceki?.gorulmeSayisi || 0) + 1,
-      oncekiFarkYuzde: onceki && onceki.parmakIzi !== iz ? onceki.farkYuzde ?? null : null,
-      sonBildirim: bildirilsin ? new Date(simdi).toISOString() : (onceki?.sonBildirim || null),
-      degisti: Boolean(onceki) && !ayniMi,
-    };
-    await env.DURUM.put(anahtar, JSON.stringify(kayit));
+    olcumler.push({barkod:f.barkod, iz:olcumImzasi(f), zaman:f.olculme, fiyatZamani:f.fiyatZamani});
 
-    if (bildirilsin) bildirilecek.push(kayit); else degismeyen.push(kayit);
+    /* Eski kayıtlarda bekliyor alanı yoktur; sonBildirim yoksa beklesin.
+       Onaylanmış, değişmemiş fırsat 12 saat sonra tekrar bildirilmez. */
+    if (kayit.bildirimBekliyor === true ||
+        (kayit.sonBildirim == null && kayit.bildirimBekliyor !== false)) {
+      bekleyen.push(kayit);
+    }
   }
 
   return {
     pazar,
     taranan: satirlar.length,
     firsat: sirali.length,
-    bildirilecek: bildirilecek.slice(0, BB_AZAMI_BILDIRIM),
-    bildirilmeyen: degismeyen.length,
-    bildirilmemeNedeni: degismeyen.length
-      ? "Bu fırsatlar DEĞİŞMEDİ; aynı fırsat için tekrar bildirim gönderilmez."
+    bildirilecek: bekleyen.slice(0, BB_AZAMI_BILDIRIM),
+    bildirimBekleyen: bekleyen.length,
+    bildirimLimitindenBekleyen: Math.max(0, bekleyen.length - BB_AZAMI_BILDIRIM),
+    bildirilmeyen: degismeyen,
+    degisenKayit: yeniVeyaDegisen,
+    kapanan, butceBekleyen, olcumler,
+    bildirilmemeNedeni: degismeyen
+      ? "Değişmeyen fırsatlar tekrar bildirilmez; değerler değişirse kayıt yenilenir; tazelik ayrı ölçüm damgasından okunur."
       : null,
     sayimlar: {
       cokYakin: sirali.filter((x) => x.sinif === "cok-yakin").length,
@@ -146,8 +207,28 @@ export async function firsatlariIsle(env, { satirlar = [], pazar = "trendyol", s
   };
 }
 
+/* Bildirim kaydı başarıyla yazıldıktan veya daha önce kaydedilmiş aynı
+ * bildirimin tekrarı engellendikten sonra çağrılır. Eski onay yeni bir
+ * parmak izini susturamaz. */
+export async function firsatBildirimiOnayla(env, f, simdi = Date.now(), yaz = (k,v) => env.DURUM.put(k, JSON.stringify(v))) {
+  const anahtar = BB_ONEKI + f.pazar + ":" + f.barkod;
+  const onceki = await env.DURUM.get(anahtar, "json");
+  if (!onceki || onceki.aktif === false || onceki.parmakIzi !== parmakIzi(f) || onceki.bildirimSurumu !== f.bildirimSurumu) {
+    return { onaylandi: false, sebep: "kayit-yok-veya-degisti" };
+  }
+  if (onceki.bildirimBekliyor === false && onceki.sonBildirim) {
+    return { onaylandi: true, zatenOnayli: true };
+  }
+  if (await yaz(anahtar, {
+    ...onceki,
+    sonBildirim: new Date(simdi).toISOString(),
+    bildirimBekliyor: false,
+  }) === false) return {onaylandi:false,sebep:"butce"};
+  return { onaylandi: true };
+}
+
 /* Kayıtlı fırsatları okur. Dizin kaydı KULLANILMAZ (yarış durumu). */
-export async function firsatListesi(env, { pazar = null, sinif = null, enFazla = 50 } = {}) {
+export async function firsatListesi(env, { pazar = null, sinif = null, enFazla = 50, olcumler = null } = {}) {
   const anahtarlar = [];
   let imlec;
   do {
@@ -159,10 +240,13 @@ export async function firsatListesi(env, { pazar = null, sinif = null, enFazla =
   const kayitlar = [];
   for (const a of anahtarlar) {
     const v = await env.DURUM.get(a, "json");
-    if (!v) continue;
+    if (!v || v.aktif === false) continue;
     if (pazar && v.pazar !== pazar) continue;
     if (sinif && v.sinif !== sinif) continue;
-    kayitlar.push(v);
+    const o=dogrulanmisOlcum(v,olcumler?.[v.barkod]);
+    const zaman=o?.olculme ?? v.olculme;
+    const yas=Date.now()-Date.parse(zaman);
+    kayitlar.push({...v,...(o||{}), tazelik: (olcumler==null || !!o) && yas>=0 && yas<VERI_TAZELIK_MS ? "taze" : "bayat"});
   }
   const sirali = firsatSirala(kayitlar);
   return {
@@ -197,5 +281,33 @@ export function bildirimMetni(f) {
    Eski imza buybox-2-${bas}-${yakin} idi: pencere kaydikca ayni firsat
    yeni imzayla tekrar tekrar bildiriliyordu. */
 export function bildirimImzasi(f) {
-  return `bbfirsat-${f.pazar}-${f.barkod}-${f.sira}-${Math.round((f.farkYuzde || 0) * 2) / 2}`;
+  return `bbfirsat-${f.pazar}-${f.barkod}-${f.sira}-${Math.round((f.farkYuzde || 0) * 2) / 2}${f.bildirimSurumu ? "-v"+f.bildirimSurumu : ""}`;
+}
+
+// Existing stock poll already reads every page. Build a complete snapshot without
+// calling the product API again. Never publish mixed or incomplete page sets.
+export function katalogSayfasi(taslak, {sayfa, toplamSayfa, toplamUrun, urunSayisi,
+    surum, satirlar, simdi = Date.now()}) {
+  if (!Number.isInteger(sayfa) || sayfa < 0 ||
+      !Number.isInteger(toplamSayfa) || toplamSayfa < 1 ||
+      !Number.isInteger(toplamUrun) || toplamUrun < 0 ||
+      sayfa >= toplamSayfa || surum !== "v2") return {taslak:null, bilgi:null};
+  if (sayfa === 0) taslak = {sonraki:0, toplamSayfa, toplamUrun, okunan:0,
+    baslangic:new Date(simdi).toISOString(), urun:{}, eksikBarkod:0};
+  if (!taslak || taslak.sonraki !== sayfa || taslak.toplamSayfa !== toplamSayfa ||
+      taslak.toplamUrun !== toplamUrun) return {taslak:null,bilgi:null};
+  const urun = {...taslak.urun};
+  let eksikBarkod = taslak.eksikBarkod;
+  for (const x of satirlar) {
+    if (!x.satista) continue;
+    if (!x.barkod) { eksikBarkod++; continue; }
+    urun[x.barkod] = {ad:x.ad || null, fiyat:Number(x.fiyat) > 0 ? Number(x.fiyat) : null,
+      stok:x.stok ?? null, fiyatZamani:new Date(simdi).toISOString()};
+  }
+  const yeni={...taslak, urun, eksikBarkod, okunan:taslak.okunan+urunSayisi, sonraki:sayfa+1};
+  if (yeni.sonraki < toplamSayfa) return {taslak:yeni,bilgi:null};
+  return {taslak:null, bilgi: yeni.okunan === toplamUrun ? {
+    surum:2, zaman:new Date(simdi).toISOString(), baslangic:yeni.baslangic,
+    kapsamTam:eksikBarkod === 0, toplamSayfa, toplamUrun, eksikBarkod, urun
+  } : null};
 }

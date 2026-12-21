@@ -1,7 +1,8 @@
+import { mobilBuyboxOku } from "./mobilbuybox.js";
 import { hbCanliYapilandirildi, hbYapilandirildi } from "./hepsiburada.js";
 import { mobilOzetOku } from "./kopru.js";
 import { islemAl, kuyrukOku, ISLEM_TURLERI } from "./islem.js";
-import { rolBul, kullaniciProfili } from "./roller.js";
+import { rolBul, kullaniciProfili, yetkisiVar } from "./roller.js";
 import { medyaListe, medyaTip } from "./medya.js";
 /**
  * ALTUNBAŞ AI OFFICE — MOBİL UYGULAMA UCU (PWA)
@@ -342,6 +343,7 @@ const $ = (s) => document.querySelector(s);
 let VERI = null, PROFIL = null, EKRAN = "ozet", GOREV_SUZGEC = "bekliyor";
 let ISLEM_IZIN = [], ISLEM_KUYRUK = [];
 let GALERI = null, GALERI_HATA = null, GALERI_YUKLENIYOR = false;
+let BB = null, BB_HATA = null, BB_YUKLENIYOR = false;
 
 /* ---- TÜRKÇE BİÇİMLENDİRME ---- */
 const PARA = new Intl.NumberFormat("tr-TR", { style:"currency", currency:"TRY",
@@ -538,6 +540,57 @@ function ekranGorevler(){
   return h;
 }
 
+function bbSayi(v, bicim){ return v == null ? "—" : bicim(v); }
+function ekranBuybox(){
+  if(!PROFIL || !(PROFIL.yetkiler||[]).includes("buybox.oku")) return "";
+  let h = '<div class="kart"><h2>Buybox fırsatları · Trendyol</h2>'
+    + '<button class="birincil" data-bb-load '+(BB_YUKLENIYOR?'disabled':'')+'>'
+    + (BB_YUKLENIYOR?'Yükleniyor…':BB?'Yenile':'Fırsatları ve uyarıları göster')+'</button>';
+  if(BB_HATA) h += '<div class="not">'+kacar(BB_HATA)+'</div>';
+  if(!BB) return h+'</div>';
+  const k = BB.katalog || {}, d = BB.sonTarama || {};
+  h += '<div class="not">Son tarama: '+saat(d.zaman)+' · '+kacar(d.durum||"ölçüm yok")
+    + ' · '+bbSayi(d.okunan,sayi)+' / '+bbSayi(d.adet,sayi)+' (son dilim)</div>'
+    + '<div class="not">Katalog: '+(k.guncel?'güncel':'eski veya belirsiz')
+    + ' · '+(k.kapsamTam===true?'barkod kapsamı tam':k.kapsamTam===false?'eksik kapsam':'kapsam bilinmiyor')
+    +' · '+bbSayi(k.barkod,sayi)+' barkod · '+saat(k.zaman)+'</div>'
+    + '<div class="not">'+kacar(d.aciklama||"")+'</div>';
+  if(!BB.firsatlar.length) h += '<div class="not">Bu sayfada açık fırsat kaydı yok. Bu, tüm mağazada fırsat olmadığı anlamına gelmez.</div>';
+  for(const f of BB.firsatlar){
+    h += '<div class="gorev"><b>'+kacar(f.ad||f.barkod)+'</b>'
+      + '<div class="meta">'+kacar(f.barkod)+' · '+bbSayi(f.sira,sayi)+'. sıra · stok '+bbSayi(f.stok,sayi)+'</div>'
+      + rozet({durum:f.tazelik==="taze"?"iyi":"bekle",yazi:f.tazelik==="taze"?"ölçüm güncel":"eski / doğrulanamadı"})
+      + '<div class="sat"><span>Bizim fiyat</span><b>'+bbSayi(f.bizimFiyat,para)+'</b></div>'
+      + '<div class="sat"><span>Buybox fiyatı</span><b>'+bbSayi(f.buyboxFiyat,para)+'</b></div>'
+      + '<div class="sat"><span>Fark</span><b>'+bbSayi(f.fark,para)+' · %'+bbSayi(f.farkYuzde,sayi)+'</b></div>'
+      + '<div class="not">Ölçüm: '+saat(f.olculme)+' · fiyat kaynağı: '+saat(f.fiyatZamani)+'</div></div>';
+  }
+  if(BB.sonraki) h += '<button class="birincil" data-bb-next '+(BB_YUKLENIYOR?'disabled':'')+'>Sonraki kayıtlar</button>';
+  h += '<div class="not">'+kacar(BB.not)+'</div><div class="not">'+kacar(BB.hepsiburada)+'</div></div>';
+  if(BB.bildirimler.length){
+    h += '<div class="kart"><h2>Son Buybox bildirimleri</h2>';
+    for(const b of BB.bildirimler) h += '<div class="gorev"><div>'+kacar(b.metin)+'</div><div class="not">'+saat(b.zaman)+'</div></div>';
+    h += '</div>';
+  }
+  return h;
+}
+async function bbYukle(sonraki){
+  if(BB_YUKLENIYOR) return;
+  const cursor = sonraki && BB ? BB.sonraki : null;
+  BB_YUKLENIYOR=true; BB_HATA=null;
+  if(!cursor) BB=null;
+  ciz();
+  try{
+    const y=await fetch("/uygulama/buybox"+(cursor?"?"+new URLSearchParams({cursor}):""),
+      {credentials:"include",cache:"no-store"});
+    if(!y.ok) throw new Error("HTTP "+y.status);
+    const v=await y.json();
+    if(cursor && BB) v.bildirimler=BB.bildirimler;
+    BB=v;
+  }catch(e){ BB=null; BB_HATA="Buybox verisi alınamadı: "+e.message; }
+  BB_YUKLENIYOR=false;
+  if(EKRAN==="pazaryeri") ciz();
+}
 function ekranPazaryeri(){
   const p = VERI.pazaryeri || {};
   const ty = p.trendyol || {}, hbC = p.hepsiburadaCanli || {}, hbS = p.hepsiburadaSit || {};
@@ -561,7 +614,7 @@ function ekranPazaryeri(){
     + '<div class="sat"><span>Servis testi</span><b>'+kacar(hbS.testOzeti || "—")+'</b></div>'
     + '<div class="not">Test ortamıdır. Buradaki veri GERÇEK MAĞAZA VERİSİ DEĞİLDİR '
     + 've canlı rakamlarla karıştırılmaz.</div></div>';
-  return h;
+  return h + ekranBuybox();
 }
 
 function ekranSistem(){
@@ -888,6 +941,8 @@ document.addEventListener("click", (e) => {
     if(EKRAN === "galeri" && !GALERI) galeriYukle();
     return;
   }
+  if(e.target.closest("[data-bb-load]")){ bbYukle(false); return; }
+  if(e.target.closest("[data-bb-next]")){ bbYukle(true); return; }
   const suz = e.target.closest("[data-suzgec]");
   if(suz){ GOREV_SUZGEC = suz.dataset.suzgec; ciz(); return; }
   /* SVG icindeki data-kisi de calissin: closest SVG ogelerinde de gecerlidir. */
@@ -947,7 +1002,7 @@ async function yukle(){
       }
     }
     await islemleriTazele();
-    if(EKRAN === "islem") ciz();
+    if(EKRAN === "islem" || EKRAN === "pazaryeri") ciz();
   }catch(err){
     $("#govde").innerHTML = '<div class="kart hata"><b>Veri alınamadı.</b>'
       + '<div class="not">'+kacar(err.message)+'</div></div>';
@@ -975,23 +1030,23 @@ const PWA_MANIFEST = JSON.stringify({
 });
 
 /* Service worker: YALNIZCA kabuk. Veri ucu ASLA önbelleğe alınmaz. */
-const PWA_SW = `const SURUM="altunbas-mobil-v1";
+const PWA_SW = `const SURUM="altunbas-mobil-v2";
 /* Kabuk yollari da MUTLAK: "./" /uygulama adresinde site KOKUNU onbellege
    aliyordu, uygulamayi degil. */
 const KABUK=["/uygulama/","/uygulama/manifest.webmanifest","/uygulama/simge-180.png","/uygulama/simge-192.png"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(SURUM)
   .then(k=>Promise.all(KABUK.map(u=>k.add(u).catch(()=>{})))).then(()=>self.skipWaiting()))});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys()
-  .then(a=>Promise.all(a.filter(x=>x!==SURUM).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
+  .then(a=>Promise.all(a.filter(x=>x.startsWith("altunbas-mobil-")&&x!==SURUM).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
 self.addEventListener("fetch",e=>{
   const u=new URL(e.request.url);
   /* /veri ASLA onbellege alinmaz: sirket verisi tarayici onbelleginde durmaz.
      Cevrimdisiyken istek basarisiz olur ve uygulama "veri alinamadi" der. */
-  if(e.request.method!=="GET"||u.pathname==="/uygulama/veri"||u.pathname.endsWith("/profil")) return;
+  if(e.request.method!=="GET"||u.origin!==self.location.origin||!KABUK.includes(u.pathname)||u.search) return;
   e.respondWith(fetch(e.request).then(y=>{
     if(y&&y.ok&&y.type==="basic"){const k=y.clone();caches.open(SURUM).then(c=>c.put(e.request,k)).catch(()=>{})}
     return y;
-  }).catch(()=>caches.match(e.request).then(v=>v||caches.match("/uygulama/"))));
+  }).catch(()=>caches.match(e.request)));
 });`;
 
 /* Galeriden sunulan önekler. MEDYA_IZINLI_ONEKLER'in ALT KÜMESİDİR:
@@ -1033,6 +1088,22 @@ export async function uygulamaIstegi(istek, env, durumOku) {
   }
   if (yol === "sw.js") {
     return new Response(PWA_SW, { headers: { ...basliklar, "content-type": "application/javascript; charset=utf-8" } });
+  }
+
+  if (yol === "buybox") {
+    const h = {...basliklar, "cache-control":"private, no-store"};
+    if (istek.method !== "GET") return Response.json({hata:"Salt okunur."},{status:405,headers:h});
+    const k = await accessDogrula(istek,env);
+    if (!k.gecerli) return Response.json({hata:"yetkisiz"},{status:k.kod,headers:h});
+    const r = await rolBul(env,k.eposta);
+    if (!yetkisiVar(r.rol,"buybox.oku")) return Response.json({hata:"yetki yok"},{status:403,headers:h});
+    const cursor = u.searchParams.get("cursor");
+    if (cursor && cursor.length>2048) return Response.json({hata:"Geçersiz sayfa."},{status:400,headers:h});
+    try {
+      return Response.json(await mobilBuyboxOku(env,durumOku,{cursor,bildirimYetkisi:yetkisiVar(r.rol,"bildirim.oku")}),{headers:h});
+    } catch {
+      return Response.json({hata:"Buybox kayıtları okunamadı."},{status:503,headers:h});
+    }
   }
 
   /* ---- PROFİL UCU: KULLANICININ ROLÜ VE YETKİLERİ ----
