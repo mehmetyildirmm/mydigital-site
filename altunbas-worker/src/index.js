@@ -549,7 +549,7 @@ async function saglik(env) {
        gorelim diye. Dagitim gecikmesi ile kod hatasini birbirine karistirmamak
        icin gerekli. Sir degildir; yalnizca yapilandirma ozetidir. */
     derleme: {
-      isaret: "2026-12-21-buybox-v2-alanlari",
+      isaret: "2026-12-21-bos-onbellek-bayat",
       accessYapilandirildi: !!(env.ACCESS_AUD && env.ACCESS_TEAM),
       accessTakimAlani: accessTakimAlani(env) || null,
       sahipEpostasiTanimli: !!env.SAHIP_EPOSTA,
@@ -1074,7 +1074,15 @@ async function isBuybox(env, d) {
   };
 
   let bilgi = await kvOku(env, "barkodBilgi", null);
-  const bayat = !bilgi || !bilgi.zaman
+  /* 21.12.2026: BOS ONBELLEK GECERLI ONBELLEK DEGILDIR.
+     Onceki surum bos bir listeyi tazelik damgasiyla yazmisti. Bos sonucu bir
+     daha yazmamak yeterli degildi: ZATEN YAZILMIS olan kayit 6 saat boyunca
+     "taze" sayildigi icin is kendini kilitlemeye devam etti. Sistem kendi
+     kendini iyilestirmeli; elle temizlik beklememeli.
+     Artik icinde tek urun olmayan onbellek, yasi ne olursa olsun BAYAT
+     sayilir ve yeniden cekilir. */
+  const onbellekUrunSayisi = Object.keys(bilgi?.urun || {}).length;
+  const bayat = !bilgi || !bilgi.zaman || onbellekUrunSayisi === 0
     || (Date.now() - Date.parse(bilgi.zaman)) > 6 * 60 * 60 * 1000;
   let urunYaniti = null;
   if (bayat) {
@@ -1120,7 +1128,7 @@ async function isBuybox(env, d) {
     bitir("barkod-yok",
       "Urun servisinden satista ve barkodlu urun gelmedi; taranacak barkod YOK. "
       + "Bu 'firsat yok' DEMEK DEGILDIR, hicbir sey TARANAMADI demektir.",
-      { urunYaniti, barkodBilgiZamani: bilgi?.zaman ?? null });
+      { urunYaniti, barkodBilgiZamani: bilgi?.zaman ?? null, onbellekUrunSayisi });
     return;
   }
 
