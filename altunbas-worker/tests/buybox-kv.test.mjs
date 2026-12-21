@@ -87,3 +87,29 @@ test('a won Buybox closes a pending opportunity; invalid data does not', async (
   assert.equal(c.bildirilecek.length,1);
   assert.equal((await firsatBildirimiOnayla(d.env,a.bildirilecek[0])).onaylandi,false);
 });
+
+test('new measurement after three hours needs no per-product write for identical data', async()=>{
+  const d=setup(), t=Date.now()-4*3600_000;
+  const first=await firsatlariIsle(d.env,{satirlar:[product(1)],simdi:t});
+  await firsatBildirimiOnayla(d.env,first.bildirilecek[0],t);
+  const writes=d.writes;
+  const next=await firsatlariIsle(d.env,{satirlar:[product(1)],simdi:t+4*3600_000});
+  assert.equal(d.writes,writes);assert.equal(next.olcumler[0].zaman,new Date(t+4*3600_000).toISOString());
+  assert.equal(next.bildirilecek.length,0);
+});
+test('budget denial never publishes or confirms a skipped observation',async()=>{
+  const d=setup();
+  const denied=await firsatlariIsle(d.env,{satirlar:[product(1)],yaz:async()=>false});
+  assert.equal(denied.butceBekleyen,1);assert.equal(denied.olcumler.length,0);assert.equal(denied.bildirilecek.length,0);
+  const first=await firsatlariIsle(d.env,{satirlar:[product(1)]});
+  assert.equal((await firsatBildirimiOnayla(d.env,first.bildirilecek[0],Date.now(),async()=>false)).onaylandi,false);
+  assert.equal(d.memory.get('firsat:bb:trendyol:sku-1').bildirimBekliyor,true);
+});
+test('daily buybox write budget resets, and measured global guard leaves reserve',async()=>{
+  const {buyboxYazmaButcesi}=await import('data:text/javascript;base64,'+code);
+  const d={}; const b=buyboxYazmaButcesi(d,"2026-12-21",500);
+  for(let i=0;i<160;i++){assert.ok(b.kalan()>0);b.harca();}
+  assert.equal(b.kalan(),0);
+  assert.equal(buyboxYazmaButcesi(d,"2026-12-21",0).kalan(),0);
+  assert.equal(buyboxYazmaButcesi(d,"2026-12-22",699).kalan(),1);
+});
