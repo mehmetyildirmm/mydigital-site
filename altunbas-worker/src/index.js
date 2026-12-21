@@ -549,7 +549,7 @@ async function saglik(env) {
        gorelim diye. Dagitim gecikmesi ile kod hatasini birbirine karistirmamak
        icin gerekli. Sir degildir; yalnizca yapilandirma ozetidir. */
     derleme: {
-      isaret: "2026-12-21-buybox-erken-cikis",
+      isaret: "2026-12-21-buybox-v2-alanlari",
       accessYapilandirildi: !!(env.ACCESS_AUD && env.ACCESS_TEAM),
       accessTakimAlani: accessTakimAlani(env) || null,
       sahipEpostasiTanimli: !!env.SAHIP_EPOSTA,
@@ -1078,20 +1078,40 @@ async function isBuybox(env, d) {
     || (Date.now() - Date.parse(bilgi.zaman)) > 6 * 60 * 60 * 1000;
   let urunYaniti = null;
   if (bayat) {
-    const r = await urunler(env, { sayfa: 0, adet: 200 });
+    const r = await urunler(env, { sayfa: 0, adet: 100 });
     const icerik = r.veri?.content || [];
+    /* 21.12.2026 HATA: burada p.barcode / p.salePrice / p.onSale okunuyordu.
+       Bunlar V1 alan adlaridir. V2 servisi ayni verileri variants[] icinde
+       verir (v.barcode, v.price.salePrice, v.onSale), bu yuzden her alan
+       undefined donuyordu ve listede tek urun kalmiyordu.
+       Zaten iki surumu de dogru okuyan urunSatirlari() yardimcisi vardi;
+       kendi okumami yazmak yerine ONU kullanmaliydim. */
+    const satir = icerik.flatMap((u) => urunSatirlari(u));
     urunYaniti = {
-      httpDurum: r.durum ?? null,
-      donenUrun: icerik.length,
-      satistaOlan: icerik.filter((p) => p.onSale).length,
-      barkodlu: icerik.filter((p) => p.barcode).length,
-      fiyatli: icerik.filter((p) => Number(p.salePrice) > 0).length,
+      httpDurum: r.durum ?? null, surum: r.surum || null,
+      donenUrun: icerik.length, cikanVaryant: satir.length,
+      satistaOlan: satir.filter((x) => x.satista).length,
+      barkodlu: satir.filter((x) => x.barkod).length,
+      fiyatli: satir.filter((x) => Number(x.fiyat) > 0).length,
     };
-    const liste = icerik.filter((p) => p.onSale && p.barcode);
+    const liste = satir.filter((x) => x.satista && x.barkod && Number(x.fiyat) > 0);
+
+    /* BOS SONUC ASLA ONBELLEGE YAZILMAZ. Onceki surum bos listeyi yazdi;
+       bos onbellek 6 saat "taze" sayildigi icin is kendi kendini kilitledi
+       ve bir daha hic urun cekmedi. Bir onbellek, isi susturacaksa
+       yazilmamalidir. */
+    if (!liste.length) {
+      bitir("urun-okunamadi",
+        "Urun servisinden kullanilabilir urun cikarilamadi (satista + barkodlu + fiyatli). "
+        + "Bos sonuc ONBELLEGE YAZILMADI; sonraki tur yeniden deneyecek. "
+        + "Bu 'firsat yok' DEMEK DEGILDIR, hicbir sey TARANAMADI demektir.",
+        { urunYaniti });
+      return;
+    }
     bilgi = {
       zaman: new Date().toISOString(),
-      urun: Object.fromEntries(liste.map((p) => [p.barcode,
-        { ad: p.title || null, fiyat: Number(p.salePrice) || null }])),
+      urun: Object.fromEntries(liste.map((x) => [x.barkod,
+        { ad: x.ad || null, fiyat: Number(x.fiyat) || null, stok: x.stok ?? null }])),
     };
     await kvYaz(env, "barkodBilgi", bilgi);
   }
@@ -1121,6 +1141,7 @@ async function isBuybox(env, d) {
     for (const b of g.veri?.buyboxInfo || []) {
       const u = bilgi.urun[b.barcode] || {};
       const bizim = u.fiyat ?? null;
+      const stok = u.stok ?? null;
       const bb = Number(b.buyboxPrice) || null;
       satirlar.push({
         barkod: b.barcode, ad: u.ad || null, bizim, buybox: bb,
@@ -1128,6 +1149,8 @@ async function isBuybox(env, d) {
         fark: bizim != null && bb != null ? Math.round((bizim - bb) * 100) / 100 : null,
         farkYuzde: bizim != null && bb ? Math.round((bizim - bb) / bb * 1000) / 10 : null,
         cokSatici: !!b.hasMultipleSeller,
+        ikinciFiyat: b.secondBuyboxPrice ?? null,
+        stok,
       });
     }
   }

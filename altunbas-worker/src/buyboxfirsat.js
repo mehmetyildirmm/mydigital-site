@@ -63,6 +63,8 @@ export function firsatCikar(satir, pazar = "trendyol") {
     farkYuzde: satir.farkYuzde,
     sira: satir.sira ?? null,
     cokSatici: !!satir.cokSatici,
+    stok: satir.stok ?? null,
+    rakipFiyat: satir.ikinciFiyat ?? null,
     sinif: sinif.ad,
     sinifEtiketi: sinif.etiket,
     /* Burada bir FİYAT ÖNERİSİ YOKTUR ve olmayacaktır. */
