@@ -64,3 +64,26 @@ test('a changed opportunity is re-queued, but prior acknowledgement does not era
   assert.equal(d.memory.get('firsat:bb:trendyol:sku-1').bildirimBekliyor, true);
   assert.equal((await firsatBildirimiOnayla(d.env, next.bildirilecek[0])).onaylandi, true);
 });
+
+
+test('a small price change refreshes data even if notification bucket is unchanged', async () => {
+  const d=setup();
+  const a=await firsatlariIsle(d.env,{satirlar:[product(1)]});
+  await firsatBildirimiOnayla(d.env,a.bildirilecek[0]);
+  const b=await firsatlariIsle(d.env,{satirlar:[{...product(1),bizim:101.1,fark:1.1,farkYuzde:1.1}]});
+  assert.equal(b.bildirilecek.length,0);
+  assert.equal(d.memory.get('firsat:bb:trendyol:sku-1').bizimFiyat,101.1);
+});
+
+test('a won Buybox closes a pending opportunity; invalid data does not', async () => {
+  const d=setup();
+  const a=await firsatlariIsle(d.env,{satirlar:[product(1)]});
+  await firsatlariIsle(d.env,{satirlar:[{...product(1),buybox:null}]});
+  assert.equal(d.memory.get('firsat:bb:trendyol:sku-1').aktif,true);
+  const b=await firsatlariIsle(d.env,{satirlar:[{...product(1),sira:1}]});
+  assert.equal(b.kapanan,1);
+  assert.equal(d.memory.get('firsat:bb:trendyol:sku-1').aktif,false);
+  const c=await firsatlariIsle(d.env,{satirlar:[product(1)]});
+  assert.equal(c.bildirilecek.length,1);
+  assert.equal((await firsatBildirimiOnayla(d.env,a.bildirilecek[0])).onaylandi,false);
+});
