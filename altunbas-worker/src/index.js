@@ -549,7 +549,7 @@ async function saglik(env) {
        gorelim diye. Dagitim gecikmesi ile kod hatasini birbirine karistirmamak
        icin gerekli. Sir degildir; yalnizca yapilandirma ozetidir. */
     derleme: {
-      isaret: "2026-12-21-buybox-tam-kapsam",
+      isaret: "2026-12-21-kapsam-bilinmiyor",
       accessYapilandirildi: !!(env.ACCESS_AUD && env.ACCESS_TEAM),
       accessTakimAlani: accessTakimAlani(env) || null,
       sahipEpostasiTanimli: !!env.SAHIP_EPOSTA,
@@ -1191,10 +1191,19 @@ async function isBuybox(env, d) {
       ? null
       : "Buybox servisi cagrildi ama HIC satir donmedi; taranamadi.",
     toplamBarkod: barkodlar.length,
-    barkodKapsamiTam: bilgi.kapsamTam !== false,
+    /* 21.12.2026: BILINMEYEN KAPSAM "TAM" SAYILMAZ. Cok sayfali okuma
+       dagitildiktan sonra onbellek hala tek sayfalik eski kayitti (79 barkod)
+       ama kapsam "tam" gorunuyordu, cunku eksik olan alan yoklugunda true
+       kabul ediliyordu. Bir bayragin varsayilani, iddia edilen seyin LEHINE
+       olmamalidir. */
+    barkodKapsamiTam: bilgi.kapsamTam === undefined ? null : bilgi.kapsamTam,
     kapsamUyarisi: bilgi.kapsamTam === false
       ? "Onbellekteki barkod listesi EKSIK; bu sayi magazanin TAMAMI DEGILDIR."
-      : null,
+      : bilgi.kapsamTam === undefined
+        ? "Bu barkod listesi, kapsam bilgisi TUTULMADAN olusturulmus eski bir "
+          + "onbellekten geliyor. Magazanin tamamini kapsayip kapsamadigi "
+          + "BILINMIYOR; onbellek yenilendiginde netlesecek."
+        : null,
     bas, adet: dilim.length, okunan: satirlar.length,
     /* Fiyati bulunamayan urun sayisi: bu sifirdan buyukse firsat uretilememesi
        "firsat yok" demek DEGILDIR, "hesaplanamadi" demektir. Ikisi karistirilmaz. */
