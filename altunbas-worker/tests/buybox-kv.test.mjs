@@ -1,0 +1,66 @@
+// node --test altunbas-worker/tests/buybox-kv.test.mjs
+// No production credentials, external network, or Worker deployment needed.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const filename = new URL('../src/buyboxfirsat.js', import.meta.url);
+const source = await readFile(filename, 'utf8');
+const code = Buffer.from(source).toString('base64');
+const { firsatlariIsle, firsatBildirimiOnayla } =
+  await import('data:text/javascript;base64,' + code);
+
+function setup() {
+  const memory = new Map();
+  let writes = 0;
+  return {
+    memory,
+    get writes() { return writes; },
+    env: { DURUM: {
+      async get(key) { return memory.get(key) ?? null; },
+      async put(key, raw) { writes++; memory.set(key, JSON.parse(raw)); },
+    } },
+  };
+}
+const product = i => ({
+  barkod: 'sku-' + i, ad: 'Ürün ' + i,
+  sira: 2, bizim: 101, buybox: 100,
+  fark: 1, farkYuzde: 1,
+});
+
+test('unchanged opportunities do not create repeated KV writes or notifications', async () => {
+  const d = setup();
+  const rows = [1, 2, 3].map(product);
+  const first = await firsatlariIsle(d.env, { satirlar: rows });
+  assert.equal(first.bildirilecek.length, 3);
+  assert.equal(d.writes, 3);
+  for (const item of first.bildirilecek) await firsatBildirimiOnayla(d.env, item);
+  const baseline = d.writes;
+  const next = await firsatlariIsle(d.env, { satirlar: rows });
+  assert.equal(next.bildirilecek.length, 0);
+  assert.equal(d.writes, baseline);
+});
+
+test('notification cap does not silently discard the fourth opportunity', async () => {
+  const d = setup();
+  const rows = [1, 2, 3, 4].map(product);
+  const first = await firsatlariIsle(d.env, { satirlar: rows });
+  assert.equal(first.bildirilecek.length, 3);
+  assert.equal(first.bildirimLimitindenBekleyen, 1);
+  for (const item of first.bildirilecek) await firsatBildirimiOnayla(d.env, item);
+  const second = await firsatlariIsle(d.env, { satirlar: rows });
+  assert.equal(second.bildirilecek.length, 1);
+  assert.equal(second.bildirilecek[0].barkod, 'sku-4');
+  assert.equal(second.bildirimLimitindenBekleyen, 0);
+});
+
+test('a changed opportunity is re-queued, but prior acknowledgement does not erase it', async () => {
+  const d = setup();
+  const old = await firsatlariIsle(d.env, { satirlar: [product(1)] });
+  const changed = { ...product(1), bizim: 102, fark: 2, farkYuzde: 2 };
+  const next = await firsatlariIsle(d.env, { satirlar: [changed] });
+  assert.equal(next.bildirilecek.length, 1);
+  assert.equal((await firsatBildirimiOnayla(d.env, old.bildirilecek[0])).onaylandi, false);
+  assert.equal(d.memory.get('firsat:bb:trendyol:sku-1').bildirimBekliyor, true);
+  assert.equal((await firsatBildirimiOnayla(d.env, next.bildirilecek[0])).onaylandi, true);
+});
