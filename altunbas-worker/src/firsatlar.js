@@ -160,6 +160,16 @@ export function firsatDurumu(kayit) {
     return { durum: "aktif-degil", neden: "Proje tamamlanmış — aktif toplu satın alma ihtiyacı olduğu DOĞRULANMADI." };
   if (kayit.iletisimIzni === "ret")
     return { durum: "iletisim-kapali", neden: "Firma ticari iletişim istemediğini bildirdi." };
+  /* Insaat disi turlerde "proje asamasi" diye bir sey YOKTUR. Onceki surum
+     bir personel avantaj adayina "Projenin asamasi dogrulanmadi" diyordu ki
+     yanlisti. Bu turlerde kapi baskadir: firmanin YAYIMLANMIS kurumsal
+     iletisim kanali teyit edilmeden gorusmeye baslanamaz. */
+  if (kayit.tur !== "insaat-projesi") {
+    const iletisimVar = Boolean(kayit.kurumsalTelefon || kayit.kurumsalEposta || kayit.satinAlmaIletisim);
+    return iletisimVar
+      ? { durum: "aktif", neden: "Yayımlanmış kurumsal iletişim kanalı var; görüşme ADAYI. Anlaşma veya sipariş DEĞİLDİR." }
+      : { durum: "dogrulama-bekliyor", neden: "Firmanın yayımlanmış kurumsal iletişim kanalı (telefon, kurum e-postası veya iletişim formu) HENÜZ DOĞRULANMADI — görüşmeye başlanamaz." };
+  }
   if (!kayit.asama || kayit.asama === "bilinmiyor")
     return { durum: "dogrulama-bekliyor", neden: "Projenin aşaması doğrulanmadı — ihtiyaç kesinleşmedi." };
   return { durum: "aktif", neden: "Proje devam ediyor; ihtiyaç ARAŞTIRILMAYA değer. Kesin sipariş DEĞİLDİR." };
@@ -177,19 +187,40 @@ export async function firsatYaz(env, { kayit, kimKaydetti = "sistem" } = {}) {
 
   const onceki = await env.DURUM.get(kimlik, "json");
   const simdi = new Date().toISOString();
-  const durum = firsatDurumu(kayit);
+  const durum = null; /* birlesmeden SONRA hesaplanir */
+
+  /* 21.12.2026 HATA: burada "...kayit" onceki kaydin UZERINE yaziyordu. Ayni
+     firma ikinci kez, daha az alanla kaydedilince ilk arastirmanin tamami
+     (web sitesi, calisan sayisi, gerekce, oncelik) SESSIZCE SILINIYORDU.
+     Mukerrer koruma calisiyordu ama veri kaybettiriyordu: bir firsatin ikinci
+     kez gorulmesi onu ZENGINLESTIRMELI, fakirlestirmemeli.
+     Artik birlestirme yapilir: yeni kayitta DOLU olan alan gecerlidir, bos
+     veya tanimsiz alan onceki degeri SILMEZ. Bir alani gercekten bosaltmak
+     icin acikca null gonderilir. */
+  const birlesik = { ...(onceki || {}) };
+  for (const [alan, deger] of Object.entries(kayit)) {
+    if (deger === null) { delete birlesik[alan]; continue; }
+    if (deger === undefined || deger === "") continue;
+    birlesik[alan] = deger;
+  }
+  const silinenAlanlar = Object.keys(onceki || {})
+    .filter((a) => FIRSAT_ALANLARI.has(a) && !(a in birlesik));
 
   const yeni = {
-    ...kayit,
+    ...birlesik,
     kimlik,
-    firsatDurumu: durum.durum,
-    firsatDurumuNedeni: durum.neden,
+    firsatDurumu: null,      /* asagida birlesik kayda gore doldurulur */
+    firsatDurumuNedeni: null,
     ilkGorulme: onceki?.ilkGorulme || simdi,
     sonGuncelleme: simdi,
     gorulmeSayisi: (onceki?.gorulmeSayisi || 0) + 1,
     yeniMi: !onceki,
     gecmis: [...(onceki?.gecmis || []).slice(-9), { zaman: simdi, kimKaydetti, asama: kayit.asama || null }],
   };
+
+  const durumSon = firsatDurumu(yeni);
+  yeni.firsatDurumu = durumSon.durum;
+  yeni.firsatDurumuNedeni = durumSon.neden;
 
   await env.DURUM.put(kimlik, JSON.stringify(yeni));
 
@@ -206,9 +237,11 @@ export async function firsatYaz(env, { kayit, kimKaydetti = "sistem" } = {}) {
     yeniMi: yeni.yeniMi,
     gorulmeSayisi: yeni.gorulmeSayisi,
     firsatDurumu: yeni.firsatDurumu,
+    korunanAlan: Object.keys(birlesik).length,
+    ...(silinenAlanlar.length ? { silinenAlanlar } : {}),
     not: yeni.yeniMi
       ? "YENİ fırsat kaydı açıldı."
-      : `Bu fırsat DAHA ÖNCE kaydedilmişti (${yeni.gorulmeSayisi}. görülme) — yeni fırsat olarak sayılmaz, güncellendi.`,
+      : `Bu fırsat DAHA ÖNCE kaydedilmişti (${yeni.gorulmeSayisi}. görülme) — yeni fırsat olarak sayılmaz. Önceki araştırma KORUNDU, yalnızca dolu gelen alanlar güncellendi.`,
   };
 }
 
