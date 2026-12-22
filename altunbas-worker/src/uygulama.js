@@ -2,6 +2,7 @@ import { mobilBuyboxOku } from "./mobilbuybox.js";
 import { hbCanliYapilandirildi, hbYapilandirildi } from "./hepsiburada.js";
 import { mobilOzetOku, mobilHbOku } from "./kopru.js";
 import { islemAl, kuyrukOku, ISLEM_TURLERI } from "./islem.js";
+import { ofis3dYaniti } from "./ofis3d.js";
 import { rolBul, kullaniciProfili, yetkisiVar } from "./roller.js";
 import { medyaListe, medyaTip } from "./medya.js";
 /**
@@ -481,6 +482,8 @@ function ekranOfis(){
     svg += '</g>';
   }
   svg += '</svg>';
+  h += '<div class="kart"><h2>3D ofis</h2><button type="button" data-ofis3d="ac">3D görünümü aç</button>'
+    + '<div class="not" id="ofis3dNot">'+kacar(OFIS3D_NOT)+'</div></div>';
   h += '<div class="kart"><h2>Kat planı</h2>'+svg
     + '<div class="not">Odaya veya personel noktasına dokunun. '
     + 'Noktalar gerçek çalışma kaydından gelir; boş oda boş gösterilir.</div></div>';
@@ -916,12 +919,61 @@ function dallandir(v, derinlik){
 }
 
 /* ---- ÇİZ ---- */
+/* 3D ofis isteğe bağlıdır: yalnızca düğmeyle yüklenir, kapanınca çerçeve kaldırılır. */
+let OFIS3D = null, OFIS3D_NOT = "İsteğe bağlı; açınca yaklaşık birkaç yüz KB indirilir.";
+function ofis3dKapat(not){
+  if(!OFIS3D) return;
+  const o = OFIS3D; OFIS3D = null;
+  clearTimeout(o.sure);
+  try{ o.cerceve.contentWindow.ofis3dBirak && o.cerceve.contentWindow.ofis3dBirak(); }catch(e){}
+  o.kutu.remove();
+  if(not){ OFIS3D_NOT = not; const n = $("#ofis3dNot"); if(n) n.textContent = not; }
+}
+function ofis3dGonder(){
+  if(!OFIS3D || !OFIS3D.hazir) return;
+  const o = VERI.ofis || {};
+  OFIS3D.cerceve.contentWindow.postMessage({ tip:"kadro",
+    kisiler:(o.personel || []).map(k => ({ kod:k.kod, durum:k.durum })) }, location.origin);
+  OFIS3D.bilgi.textContent = "Son veri: " + saat(o.guncellemeZamani) + (o.bayat ? " (eski)" : "")
+    + " · yeşil bugün kayıt, sarı eski, kırmızı sorun, halkasız doğrulanmadı";
+}
+function ofis3dAc(){
+  if(OFIS3D) return;
+  const t = document.createElement("canvas");
+  const gl = t.getContext("webgl2") || t.getContext("webgl");
+  if(!gl){
+    OFIS3D_NOT = "Bu cihazda WebGL yok; 2D kat planı kullanılıyor.";
+    $("#ofis3dNot").textContent = OFIS3D_NOT; return;
+  }
+  const x = gl.getExtension("WEBGL_lose_context"); if(x) x.loseContext();
+  const kutu = document.createElement("div");
+  kutu.style.cssText = "position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;background:#fff;color:#111;padding-top:env(safe-area-inset-top)";
+  const kapat = document.createElement("button");
+  kapat.type = "button"; kapat.textContent = "✕ 2D ofise dön"; kapat.style.cssText = "padding:12px;font:inherit";
+  kapat.onclick = () => ofis3dKapat();
+  const bilgi = document.createElement("div"); bilgi.style.cssText = "font-size:11px;padding:4px 10px";
+  const cerceve = document.createElement("iframe");
+  cerceve.title = "3D ofis"; cerceve.src = "/uygulama/3d/cerceve"; cerceve.style.cssText = "flex:1;border:0;width:100%";
+  kutu.append(kapat, bilgi, cerceve); document.body.append(kutu);
+  OFIS3D = { kutu, cerceve, bilgi, hazir:false,
+    sure:setTimeout(() => ofis3dKapat("3D sahne açılamadı; 2D görünüm kullanılıyor."), 20000) };
+}
+window.addEventListener("message", (e) => {
+  if(!OFIS3D || e.origin !== location.origin || e.source !== OFIS3D.cerceve.contentWindow) return;
+  const m = e.data || {};
+  if(m.tip === "hazir"){ OFIS3D.hazir = true; clearTimeout(OFIS3D.sure); ofis3dGonder(); }
+  else if(m.tip === "kisi") kisiAc(m.kod);
+  else if(m.tip === "kayip") ofis3dKapat("3D bağlantısı kesildi; 2D görünüme dönüldü.");
+  else if(m.tip === "hata" && !OFIS3D.hazir) ofis3dKapat("3D sahne açılamadı; 2D görünüm kullanılıyor.");
+});
+
 function ciz(){
   if(!VERI){ return; }
   const ciziciler = { ozet:ekranOzet, ofis:ekranOfis, gorevler:ekranGorevler,
                       pazaryeri:ekranPazaryeri, islem:ekranIslem, galeri:ekranGaleri,
                       sistem:ekranSistem };
   $("#govde").innerHTML = (ciziciler[EKRAN] || ekranOzet)();
+  ofis3dGonder();
   for(const d of document.querySelectorAll("#menu button")){
     d.setAttribute("aria-selected", String(d.dataset.ekran === EKRAN));
   }
@@ -973,6 +1025,7 @@ document.addEventListener("click", (e) => {
   if(e.target.closest("[data-bb-next]")){ bbYukle(true); return; }
   const suz = e.target.closest("[data-suzgec]");
   if(suz){ GOREV_SUZGEC = suz.dataset.suzgec; ciz(); return; }
+  if(e.target.closest("[data-ofis3d]")){ ofis3dAc(); return; }
   /* SVG icindeki data-kisi de calissin: closest SVG ogelerinde de gecerlidir. */
   const kisi = e.target.closest("[data-kisi]");
   if(kisi){ kisiAc(kisi.dataset.kisi); return; }
@@ -1284,6 +1337,13 @@ export async function uygulamaIstegi(istek, env, durumOku) {
   }
 
   /* ---- VERİ UCU: SALT OKUNUR, ACCESS ZORUNLU ---- */
+  if (yol.startsWith("3d/")) {
+    if (istek.method !== "GET") return Response.json({ hata: "Salt okunur." }, { status: 405, headers: basliklar });
+    const k = await accessDogrula(istek, env);
+    if (!k.gecerli) return Response.json({ hata: "yetkisiz" }, { status: k.kod, headers: basliklar });
+    return ofis3dYaniti(yol.slice(3), basliklar);
+  }
+
   if (yol === "veri") {
     if (istek.method !== "GET") {
       return Response.json({ hata: "Bu uç yalnızca okur. Yazma işlemi YOKTUR." }, { status: 405 });
