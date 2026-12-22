@@ -544,18 +544,23 @@ function bbSayi(v, bicim){ return v == null ? "—" : bicim(v); }
 function hbKarti(hb){
   let h = '<div class="kart"><h2>Hepsiburada · Buybox özeti</h2>';
   if(!hb) return h+'<div class="not">Hepsiburada özeti henüz aktarılmadı.</div></div>';
-  h += '<div class="not">Ölçüm: '+saat(hb.olcum)+' · güncel tur: '+sayi(hb.taranan)+'/'+sayi(hb.toplam)+' SKU (mağaza toplamı değildir)</div>';
-  if(hb.bayat) h += '<div class="not">⚠ Eski veri: ölçüm 6 saatten eski, güncel durum değildir.</div>';
+  if(hb.gecersiz) return h+'<div class="not">⚠ '+kacar(hb.uyari)+'</div></div>';
+  h += '<div class="not">Tur '+sayi(hb.tur)+' · en eski ölçüm: '+saat(hb.olcum)+' · en yeni: '+saat(hb.sonOlcum)+'</div>'
+    + '<div class="sat"><span>Taranan</span><b>'+sayi(hb.taranan)+'</b></div>'
+    + '<div class="sat"><span>Yanıtlanan</span><b>'+sayi(hb.yanitlanan)+'</b></div>'
+    + '<div class="sat"><span>Aktif katalog toplamı</span><b>'+sayi(hb.aktifKatalog)+'</b></div>';
+  if(hb.eksik) h += '<div class="not">⚠ Tur eksik: aşağıdaki sayılar yalnız yanıtlanan SKU’ları kapsar.</div>';
+  if(hb.bayat) h += '<div class="not">⚠ Eski veri: en eski ölçüm 6 saatten eski, güncel durum değildir.</div>';
   h += '<div class="sat"><span>Kazandık</span><b>'+sayi(hb.kazandik)+'</b></div>'
     + '<div class="sat"><span>Yakın</span><b>'+sayi(hb.yakin)+'</b></div>'
     + '<div class="sat"><span>Geride</span><b>'+sayi(hb.geride)+'</b></div>'
     + '<div class="sat"><span>Listede yok</span><b>'+sayi(hb.listedeYok)+'</b></div>';
-  for(const [ad,liste] of [["En yakın kayıtlar",hb.enYakin],["En büyük gerilikler",hb.enGeride]]){
+  for(const [ad,liste] of [["En yakın kayıtlar (en fazla 5 gösterilir)",hb.enYakin],["En büyük gerilikler (en fazla 5 gösterilir)",hb.enGeride]]){
     if(!liste.length) continue;
     h += '<h2>'+ad+'</h2>';
     for(const x of liste) h += '<div class="gorev"><b>'+kacar(x.sku)+'</b>'
-      + '<div class="meta">Bizim '+para(x.bizim)+' · 1. sıra '+para(x.kazanan)+' · fark %'+sayi(x.farkYuzde)+'</div>'
-      + (x.bizim < x.kazanan ? '<div class="not">Fiyatımız daha düşük olduğu hâlde 1. sırada değiliz.</div>' : '')
+      + '<div class="meta">Sıra '+(x.sira==null?'doğrulanmadı':sayi(x.sira))+' · bizim '+para(x.bizim)+' · 1. sıra '+para(x.kazanan)+' · fark %'+sayi(x.farkYuzde)+'</div>'
+      + (x.sira > 1 && x.bizim < x.kazanan ? '<div class="not">Fiyatımız daha düşük olduğu hâlde 1. sırada değiliz.</div>' : '')
       + '</div>';
   }
   return h+'<div class="not">Alış maliyeti bilinmiyor; kâr hesaplanmaz, fiyat indirimi önerilmez. Sıralamayı teslim süresi ve mağaza puanı da etkiler.</div></div>';

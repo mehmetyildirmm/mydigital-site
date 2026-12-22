@@ -50,35 +50,51 @@ const KOK_ALANLARI = new Set([
   "hbBuybox",   /* yalniz Hepsiburada Buybox tur OZETI; hbDenetle alan alan suzer */
 ]);
 
-const HB_SAYILAR = ["taranan", "toplam", "kazandik", "yakin", "geride", "listedeYok"];
+const HB_SAYILAR = ["taranan", "yanitlanan", "kazandik", "yakin", "geride", "listedeYok"];
 const HB_LISTELER = ["enYakin", "enGeride"];
-export const HB_BAYAT_MS = 6 * 3600 * 1000;
+export const HB_BAYAT_MS = 6 * 3600 * 1000;   /* gunduz tarama araligi 3 saat: iki tur kacirma */
+export const HB_UYARI = "Hepsiburada özeti geçersiz olduğu için aktarılmadı.";
 
-/* Hata metni (string) ya da temiz blok doner. Bilinmeyen alan REDDEDILIR. */
+/* Temiz blok ya da null. Gerekce DONDURULMEZ: girdi/deger sizmaz.
+   Toplamlar yalniz AYNI turun gruplarindan hesaplanir; olcum = en eski grup. */
 function hbDenetle(h) {
   const nesne = (v) => v && typeof v === "object" && !Array.isArray(v);
-  if (!nesne(h)) return "hbBuybox nesne olmali";
-  const izinli = ["olcum", ...HB_SAYILAR, ...HB_LISTELER];
-  if (Object.keys(h).some((a) => !izinli.includes(a))) return "hbBuybox alani izinli degil";
-  const t = new Date(String(h.olcum || ""));
-  if (Number.isNaN(t.getTime()) || t.getTime() - Date.now() > 120000) return "hbBuybox olcum zamani gecersiz";
-  const temiz = { olcum: t.toISOString() };
-  for (const a of HB_SAYILAR) {
-    const n = h[a];
-    if (!Number.isInteger(n) || n < 0 || n > 100000) return `hbBuybox sayisi gecersiz: ${a}`;
-    temiz[a] = n;
+  const yalniz = (v, alanlar) => nesne(v) && Object.keys(v).every((a) => alanlar.includes(a));
+  const tam = (n, alt = 0) => Number.isInteger(n) && n >= alt && n <= 100000;
+  if (!yalniz(h, ["tur", "aktifKatalog", "gruplar", ...HB_LISTELER])) return null;
+  if (!tam(h.tur, 1) || !tam(h.aktifKatalog, 1)) return null;
+  if (!Array.isArray(h.gruplar) || !h.gruplar.length || h.gruplar.length > 40) return null;
+  const temiz = { tur: h.tur, aktifKatalog: h.aktifKatalog };
+  for (const a of HB_SAYILAR) temiz[a] = 0;
+  const gorulen = new Set();
+  const zamanlar = [];
+  for (const g of h.gruplar) {
+    if (!yalniz(g, ["tur", "grup", "olcum", ...HB_SAYILAR])) return null;
+    if (g.tur !== h.tur || !tam(g.grup) || gorulen.has(g.grup)) return null;
+    gorulen.add(g.grup);
+    const t = typeof g.olcum === "string" ? Date.parse(g.olcum) : NaN;
+    if (!Number.isFinite(t) || t - Date.now() > 120000) return null;
+    zamanlar.push(t);
+    if (!HB_SAYILAR.every((a) => tam(g[a]))) return null;
+    if (g.yanitlanan > g.taranan
+        || g.kazandik + g.yakin + g.geride + g.listedeYok !== g.yanitlanan) return null;
+    for (const a of HB_SAYILAR) temiz[a] += g[a];
   }
-  if (temiz.taranan > temiz.toplam) return "hbBuybox kapsami tutarsiz";
+  if (temiz.taranan > temiz.aktifKatalog) return null;
+  temiz.olcum = new Date(Math.min(...zamanlar)).toISOString();
+  temiz.sonOlcum = new Date(Math.max(...zamanlar)).toISOString();
   for (const a of HB_LISTELER) {
     const l = h[a] ?? [];
-    if (!Array.isArray(l) || l.length > 5) return `hbBuybox listesi en fazla 5: ${a}`;
+    if (!Array.isArray(l) || l.length > 5) return null;
     temiz[a] = [];
     for (const x of l) {
-      if (!nesne(x) || Object.keys(x).some((y) => !["sku", "bizim", "kazanan", "farkYuzde"].includes(y))
-          || !/^HBC[0-9A-Z]{5,20}$/.test(x.sku)
+      if (!yalniz(x, ["tur", "sku", "sira", "bizim", "kazanan", "farkYuzde"])) return null;
+      const sira = x.sira ?? null;
+      if (x.tur !== h.tur || (sira !== null && !tam(sira, 1))
+          || typeof x.sku !== "string" || !/^HBC[0-9A-Z]{5,20}$/.test(x.sku)
           || ![x.bizim, x.kazanan].every((n) => Number.isFinite(n) && n > 0)
-          || !Number.isFinite(x.farkYuzde)) return `hbBuybox satiri gecersiz: ${a}`;
-      temiz[a].push({ sku: x.sku, bizim: x.bizim, kazanan: x.kazanan, farkYuzde: x.farkYuzde });
+          || !Number.isFinite(x.farkYuzde)) return null;
+      temiz[a].push({ sku: x.sku, sira, bizim: x.bizim, kazanan: x.kazanan, farkYuzde: x.farkYuzde });
     }
   }
   return temiz;
@@ -217,13 +233,19 @@ export function kopruYukDenetle(yuk) {
     bekleyenGorev: sayi(yuk.bekleyenGorev),
     onayBekleyen: sayi(yuk.onayBekleyen),
   };
-  if (yuk.hbBuybox !== undefined && yuk.hbBuybox !== null) {
-    const hb = hbDenetle(yuk.hbBuybox);
-    if (typeof hb === "string") return { hata: hb };
-    temiz.hbBuybox = hb;
-  }
-  const bayt = new TextEncoder().encode(JSON.stringify(temiz)).length;
+  const boy = (v) => new TextEncoder().encode(JSON.stringify(v)).length;
+  const bayt = boy(temiz);
   if (bayt > KOPRU_AZAMI_BAYT) return { hata: `yuk cok buyuk: ${bayt} bayt` };
+  /* HB istege baglidir: hatasi personel/gorev aktarimini DUSURMEZ. */
+  if (yuk.hbBuybox !== undefined && yuk.hbBuybox !== null) {
+    let hb = null;
+    try { hb = hbDenetle(yuk.hbBuybox); } catch { hb = null; }
+    const ekli = hb && { ...temiz, hbBuybox: hb };
+    if (ekli && boy(ekli) <= KOPRU_AZAMI_BAYT) return { temiz: ekli, bayt: boy(ekli) };
+    const isaretli = { ...temiz, hbGecersiz: true };
+    const sigar = boy(isaretli) <= KOPRU_AZAMI_BAYT;
+    return { temiz: sigar ? isaretli : temiz, bayt: sigar ? boy(isaretli) : bayt, hbUyari: HB_UYARI };
+  }
   return { temiz, bayt };
 }
 
@@ -253,6 +275,7 @@ export async function mobilOzetYaz(env, args = {}) {
       return {
         yazildi: false, sebep: "icerik degismedi, gereksiz KV yazmasi onlendi",
         oncekiYazilma: onceki.yazilma, bayt: denetim.bayt,
+        ...(denetim.hbUyari ? { hbUyari: denetim.hbUyari } : {}),
       };
     }
   }
@@ -264,6 +287,7 @@ export async function mobilOzetYaz(env, args = {}) {
   }
   return {
     yazildi: true, anahtar: KOPRU_ANAHTARI, bayt: denetim.bayt,
+    ...(denetim.hbUyari ? { hbUyari: denetim.hbUyari } : {}),
     personel: denetim.temiz.personel.length, gorev: denetim.temiz.gorevler.length,
     yazilma: kayit.yazilma,
     not: "Yalnizca mobil:ozet anahtarina yazildi. R2'ye, diger KV kayitlarina, "
@@ -273,11 +297,13 @@ export async function mobilOzetYaz(env, args = {}) {
 
 /** Buybox ekrani icin HB blogu. Yas, AKTARIM degil OLCUM zamanindan hesaplanir. */
 export async function mobilHbOku(env) {
-  let hb = null;
-  try { hb = (await env.DURUM.get(KOPRU_ANAHTARI, { type: "json" }))?.veri?.hbBuybox; } catch { hb = null; }
+  let veri = null;
+  try { veri = (await env.DURUM.get(KOPRU_ANAHTARI, { type: "json" }))?.veri; } catch { veri = null; }
+  if (veri?.hbGecersiz) return { gecersiz: true, uyari: HB_UYARI };
+  const hb = veri?.hbBuybox;
   if (!hb) return null;
   const gecen = Date.now() - new Date(hb.olcum).getTime();
-  return { ...hb, bayat: !(gecen <= HB_BAYAT_MS) };
+  return { ...hb, bayat: !(gecen <= HB_BAYAT_MS), eksik: hb.yanitlanan < hb.aktifKatalog };
 }
 
 /** Mobil uygulamanın okuduğu hâli. Bayatsa UYARI ile döner. */
@@ -290,7 +316,7 @@ export async function mobilOzetOku(env) {
   /* Kopru SAATLIK kosar. Bayatlik esigi 95 dakika: ucuncu tur kacirilinca
      uyarir. 19.12'de 4 saat/3 saat ayari iki guncelleme ARASINDA bayat
      gosteriyordu; Mehmet Bey hakli olarak tutarsizligi bildirdi. */
-  const { hbBuybox: _hb, ...ofisVerisi } = kayit.veri;   /* HB yalniz buybox.oku ucundan doner */
+  const { hbBuybox: _hb, hbGecersiz: _hbg, ...ofisVerisi } = kayit.veri;   /* HB yalniz buybox.oku ucundan doner */
   return {
     ...ofisVerisi,
     guncellemeZamani: kayit.yazilma,
