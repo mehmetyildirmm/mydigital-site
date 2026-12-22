@@ -555,6 +555,9 @@ function ekranBuybox(){
     + ' · '+(k.kapsamTam===true?'barkod kapsamı tam':k.kapsamTam===false?'eksik kapsam':'kapsam bilinmiyor')
     +' · '+bbSayi(k.barkod,sayi)+' barkod · '+saat(k.zaman)+'</div>'
     + '<div class="not">'+kacar(d.aciklama||"")+'</div>';
+  const sr = BB.siralama || {};
+  if(sr.eksik) h += '<div class="not"><b>Sıralama eksik: kayıtların tamamı okunamadı (sınır '+bbSayi(sr.tavan,sayi)+'). Daha yakın bir fırsat bu listede olmayabilir.</b></div>';
+  if(BB.firsatlar.length) h += '<div class="not">Açık fırsat: '+bbSayi(sr.acik,sayi)+' · önce sıra, sonra fark yüzdesi · '+bbSayi(sr.ilk,sayi)+'. kayıttan itibaren</div>';
   if(!BB.firsatlar.length) h += '<div class="not">Bu sayfada açık fırsat kaydı yok. Bu, tüm mağazada fırsat olmadığı anlamına gelmez.</div>';
   for(const f of BB.firsatlar){
     h += '<div class="gorev"><b>'+kacar(f.ad||f.barkod)+'</b>'
