@@ -11,7 +11,7 @@ function fixture(){
   const reads=[];
   const env={ACCESS_TEAM:"example-team",ACCESS_AUD:"test-aud",SAHIP_EPOSTA:"owner@example.test",DURUM:{
     get:async k=>{reads.push(k);return data[k]??null;},
-    list:async q=>{assert.equal(q.prefix,"firsat:bb:trendyol:");assert.equal(q.limit,15); return {keys:Object.keys(data).filter(k=>k.startsWith(q.prefix)).map(name=>({name})),list_complete:false,cursor:"next"};}
+    list:async q=>{assert.equal(q.prefix,"firsat:bb:trendyol:");assert.equal(q.limit,1000); return {keys:Object.keys(data).filter(k=>k.startsWith(q.prefix)).map(name=>({name})),list_complete:true};}
   }};
   return {env,reads,data};
 }
@@ -21,7 +21,7 @@ test("bounded read, stale item, closed item, only buybox alerts",async()=>{
   const r=await mobilBuyboxOku(env,status,{bildirimYetkisi:true,simdi:now});
   assert.equal(r.firsatlar.length,2);assert.equal(r.firsatlar[0].tazelik,"taze");
   assert.equal(r.firsatlar[1].tazelik,"bayat-veya-dogrulanamadi");
-  assert.equal(r.sonraki,"next");assert.equal(r.bildirimler.length,1);
+  assert.equal(r.sonraki,null);assert.equal(r.siralama.eksik,false);assert.equal(r.bildirimler.length,1);
   assert.equal(r.sonTarama.okunan,3);assert.equal(reads.length,5);
 });
 test("legacy cache never claimed complete; no read of unauthorized alerts",async()=>{
@@ -85,4 +85,30 @@ test("verified unchanged opportunity stays fresh without rewriting the record; m
   assert.equal(r.firsatlar[0].olculme,date);
   o.iz="different";
   assert.equal((await mobilBuyboxOku(env,s,{simdi:now})).firsatlar[0].tazelik,"bayat-veya-dogrulanamadi");
+});
+
+function cokKayit(n,{tamam=true}={}){
+  const data={}; for(let i=0;i<n;i++){const b=String(1000+i); data["firsat:bb:trendyol:"+b]={...good,barkod:b,farkYuzde:5};}
+  const say={list:0};
+  return {data,say,env:{DURUM:{get:async k=>data[k]??null,
+    list:async q=>{say.list++;return {keys:Object.keys(data).map(name=>({name})).slice(0,q.limit),list_complete:tamam};}}}};
+}
+test("20 records: closest one stored on page two is shown first",async()=>{
+  const {env,data}=cokKayit(20); data["firsat:bb:trendyol:1018"].farkYuzde=0.1;
+  const r=await mobilBuyboxOku(env,status,{simdi:now});
+  assert.equal(r.firsatlar[0].barkod,"1018");assert.equal(r.siralama.acik,20);
+});
+test("pages split after global sort: 15 + 5, no duplicates, one list, no write",async()=>{
+  const {env,say}=cokKayit(20);
+  const a=await mobilBuyboxOku(env,status,{simdi:now});
+  const b=await mobilBuyboxOku(env,status,{cursor:a.sonraki,simdi:now});
+  assert.deepEqual([a.firsatlar.length,b.firsatlar.length,a.sonraki,b.sonraki],[15,5,"15",null]);
+  assert.equal(new Set([...a.firsatlar,...b.firsatlar].map(f=>f.barkod)).size,20);
+  assert.equal(say.list,2); /* sayfa basina bir list; put yok: sahte KV'de put tanimsiz */
+});
+test("over the cap or incomplete listing is declared, not hidden",async()=>{
+  assert.equal((await mobilBuyboxOku(cokKayit(300).env,status,{simdi:now})).siralama.eksik,false);
+  const r=await mobilBuyboxOku(cokKayit(301).env,status,{simdi:now});
+  assert.equal(r.siralama.eksik,true);assert.equal(r.siralama.acik,300);
+  assert.equal((await mobilBuyboxOku(cokKayit(5,{tamam:false}).env,status,{simdi:now})).siralama.eksik,true);
 });
