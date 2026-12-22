@@ -1,6 +1,6 @@
 import { mobilBuyboxOku } from "./mobilbuybox.js";
 import { hbCanliYapilandirildi, hbYapilandirildi } from "./hepsiburada.js";
-import { mobilOzetOku } from "./kopru.js";
+import { mobilOzetOku, mobilHbOku } from "./kopru.js";
 import { islemAl, kuyrukOku, ISLEM_TURLERI } from "./islem.js";
 import { rolBul, kullaniciProfili, yetkisiVar } from "./roller.js";
 import { medyaListe, medyaTip } from "./medya.js";
@@ -541,6 +541,25 @@ function ekranGorevler(){
 }
 
 function bbSayi(v, bicim){ return v == null ? "—" : bicim(v); }
+function hbKarti(hb){
+  let h = '<div class="kart"><h2>Hepsiburada · Buybox özeti</h2>';
+  if(!hb) return h+'<div class="not">Hepsiburada özeti henüz aktarılmadı.</div></div>';
+  h += '<div class="not">Ölçüm: '+saat(hb.olcum)+' · güncel tur: '+sayi(hb.taranan)+'/'+sayi(hb.toplam)+' SKU (mağaza toplamı değildir)</div>';
+  if(hb.bayat) h += '<div class="not">⚠ Eski veri: ölçüm 6 saatten eski, güncel durum değildir.</div>';
+  h += '<div class="sat"><span>Kazandık</span><b>'+sayi(hb.kazandik)+'</b></div>'
+    + '<div class="sat"><span>Yakın</span><b>'+sayi(hb.yakin)+'</b></div>'
+    + '<div class="sat"><span>Geride</span><b>'+sayi(hb.geride)+'</b></div>'
+    + '<div class="sat"><span>Listede yok</span><b>'+sayi(hb.listedeYok)+'</b></div>';
+  for(const [ad,liste] of [["En yakın kayıtlar",hb.enYakin],["En büyük gerilikler",hb.enGeride]]){
+    if(!liste.length) continue;
+    h += '<h2>'+ad+'</h2>';
+    for(const x of liste) h += '<div class="gorev"><b>'+kacar(x.sku)+'</b>'
+      + '<div class="meta">Bizim '+para(x.bizim)+' · 1. sıra '+para(x.kazanan)+' · fark %'+sayi(x.farkYuzde)+'</div>'
+      + (x.bizim < x.kazanan ? '<div class="not">Fiyatımız daha düşük olduğu hâlde 1. sırada değiliz.</div>' : '')
+      + '</div>';
+  }
+  return h+'<div class="not">Alış maliyeti bilinmiyor; kâr hesaplanmaz, fiyat indirimi önerilmez. Sıralamayı teslim süresi ve mağaza puanı da etkiler.</div></div>';
+}
 function ekranBuybox(){
   if(!PROFIL || !(PROFIL.yetkiler||[]).includes("buybox.oku")) return "";
   let h = '<div class="kart"><h2>Buybox fırsatları · Trendyol</h2>'
@@ -569,7 +588,8 @@ function ekranBuybox(){
       + '<div class="not">Ölçüm: '+saat(f.olculme)+' · fiyat kaynağı: '+saat(f.fiyatZamani)+'</div></div>';
   }
   if(BB.sonraki) h += '<button class="birincil" data-bb-next '+(BB_YUKLENIYOR?'disabled':'')+'>Sonraki kayıtlar</button>';
-  h += '<div class="not">'+kacar(BB.not)+'</div><div class="not">'+kacar(BB.hepsiburada)+'</div></div>';
+  h += '<div class="not">'+kacar(BB.not)+'</div>'+(BB.hb?'':'<div class="not">'+kacar(BB.hepsiburada)+'</div>')+'</div>';
+  h += hbKarti(BB.hb);
   if(BB.bildirimler.length){
     h += '<div class="kart"><h2>Son Buybox bildirimleri</h2>';
     for(const b of BB.bildirimler) h += '<div class="gorev"><div>'+kacar(b.metin)+'</div><div class="not">'+saat(b.zaman)+'</div></div>';
@@ -1103,7 +1123,7 @@ export async function uygulamaIstegi(istek, env, durumOku) {
     const cursor = u.searchParams.get("cursor");
     if (cursor && cursor.length>2048) return Response.json({hata:"Geçersiz sayfa."},{status:400,headers:h});
     try {
-      return Response.json(await mobilBuyboxOku(env,durumOku,{cursor,bildirimYetkisi:yetkisiVar(r.rol,"bildirim.oku")}),{headers:h});
+      return Response.json({...await mobilBuyboxOku(env,durumOku,{cursor,bildirimYetkisi:yetkisiVar(r.rol,"bildirim.oku")}),hb:await mobilHbOku(env)},{headers:h});
     } catch {
       return Response.json({hata:"Buybox kayıtları okunamadı."},{status:503,headers:h});
     }
