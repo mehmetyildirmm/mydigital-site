@@ -10,7 +10,7 @@ function fixture(){
   "firsat:bb:trendyol:124":{...good,barkod:"124",fiyatZamani:null},"firsat:bb:trendyol:125":{...good,aktif:false},"bildirimler":[{imza:"bbfirsat-test",metin:"buybox test",zaman:date},{imza:"order",metin:"unrelated"}],"rol/tech@example.test":{rol:"teknik"}};
   const reads=[];
   const env={ACCESS_TEAM:"example-team",ACCESS_AUD:"test-aud",SAHIP_EPOSTA:"owner@example.test",DURUM:{
-    get:async k=>{reads.push(k);return data[k]??null;},
+    get:async k=>{if(Array.isArray(k)){reads.push(...k);return new Map(k.map(a=>[a,data[a]??null]));}reads.push(k);return data[k]??null;},
     list:async q=>{assert.equal(q.prefix,"firsat:bb:trendyol:");assert.equal(q.limit,1000); return {keys:Object.keys(data).filter(k=>k.startsWith(q.prefix)).map(name=>({name})),list_complete:true};}
   }};
   return {env,reads,data};
@@ -89,14 +89,18 @@ test("verified unchanged opportunity stays fresh without rewriting the record; m
 
 function cokKayit(n,{tamam=true}={}){
   const data={}; for(let i=0;i<n;i++){const b=String(1000+i); data["firsat:bb:trendyol:"+b]={...good,barkod:b,farkYuzde:5};}
-  const say={list:0};
-  return {data,say,env:{DURUM:{get:async k=>data[k]??null,
+  const say={list:0,gruplar:[]};
+  return {data,say,env:{DURUM:{get:async (k,tip)=>{if(!Array.isArray(k))return data[k]??null;
+      assert.ok(k.length<=100);assert.equal(tip,"json");say.gruplar.push(k.length);return new Map(k.map(a=>[a,data[a]??null]));},
     list:async q=>{say.list++;return {keys:Object.keys(data).map(name=>({name})).slice(0,q.limit),list_complete:tamam};}}}};
 }
 test("20 records: closest one stored on page two is shown first",async()=>{
   const {env,data}=cokKayit(20); data["firsat:bb:trendyol:1018"].farkYuzde=0.1;
   const r=await mobilBuyboxOku(env,status,{simdi:now});
   assert.equal(r.firsatlar[0].barkod,"1018");assert.equal(r.siralama.acik,20);
+  /* esit sira/farkta, liste sirasi ters olsa da barkoda gore */
+  const ters=cokKayit(20); const l=ters.env.DURUM.list; ters.env.DURUM.list=async q=>{const x=await l(q);x.keys.reverse();return x;};
+  assert.deepEqual((await mobilBuyboxOku(ters.env,status,{simdi:now})).firsatlar.slice(0,3).map(f=>f.barkod),["1000","1001","1002"]);
 });
 test("pages split after global sort: 15 + 5, no duplicates, one list, no write",async()=>{
   const {env,say}=cokKayit(20);
@@ -107,7 +111,12 @@ test("pages split after global sort: 15 + 5, no duplicates, one list, no write",
   assert.equal(say.list,2); /* sayfa basina bir list; put yok: sahte KV'de put tanimsiz */
 });
 test("over the cap or incomplete listing is declared, not hidden",async()=>{
-  assert.equal((await mobilBuyboxOku(cokKayit(300).env,status,{simdi:now})).siralama.eksik,false);
+  const tam=cokKayit(300);
+  assert.equal((await mobilBuyboxOku(tam.env,status,{simdi:now})).siralama.eksik,false);
+  assert.deepEqual(tam.say.gruplar,[100,100,100]);
+  const bos=cokKayit(20); bos.data["firsat:bb:trendyol:1005"]=null;
+  const y=await mobilBuyboxOku(bos.env,status,{simdi:now});
+  assert.equal(y.siralama.eksik,true);assert.equal(y.siralama.acik,19);
   const r=await mobilBuyboxOku(cokKayit(301).env,status,{simdi:now});
   assert.equal(r.siralama.eksik,true);assert.equal(r.siralama.acik,300);
   assert.equal((await mobilBuyboxOku(cokKayit(5,{tamam:false}).env,status,{simdi:now})).siralama.eksik,true);
