@@ -326,8 +326,8 @@ button.birincil:disabled{opacity:.55}
 </header>
 <main id="govde"><div class="yukleniyor">Veri alınıyor…</div></main>
 <nav id="menu" role="tablist">
-  <button role="tab" data-ekran="ozet" aria-selected="true"><span class="ikon">📊</span>Özet</button>
-  <button role="tab" data-ekran="ofis" aria-selected="false"><span class="ikon">🏢</span>Ofis</button>
+  <button role="tab" data-ekran="ozet" aria-selected="false"><span class="ikon">📊</span>Özet</button>
+  <button role="tab" data-ekran="ofis" aria-selected="true"><span class="ikon">🏢</span>Ofis</button>
   <button role="tab" data-ekran="gorevler" aria-selected="false"><span class="ikon">✓</span>Görevler</button>
   <button role="tab" data-ekran="pazaryeri" aria-selected="false"><span class="ikon">🛒</span>Pazaryeri</button>
   <button role="tab" data-ekran="islem" aria-selected="false"><span class="ikon">✎</span>İşlem</button>
@@ -342,7 +342,7 @@ button.birincil:disabled{opacity:.55}
 <script>
 "use strict";
 const $ = (s) => document.querySelector(s);
-let VERI = null, PROFIL = null, EKRAN = "ozet", GOREV_SUZGEC = "bekliyor";
+let VERI = null, PROFIL = null, EKRAN = "ofis", GOREV_SUZGEC = "bekliyor";
 let ISLEM_IZIN = [], ISLEM_KUYRUK = [];
 let GALERI = null, GALERI_HATA = null, GALERI_YUKLENIYOR = false;
 let BB = null, BB_HATA = null, BB_YUKLENIYOR = false;
@@ -421,14 +421,20 @@ function ekranOzet(){
   return h;
 }
 
+/* Veri yoksa, bayatsa veya yasi bilinmiyorsa hicbir personel durumu
+   "calisiyor/tamamlandi" gibi gosterilmez. Kat plani ve 3D yine acilir. */
+function ofisDogrulanmadi(o){
+  return !Array.isArray(o.personel) || !o.personel.length || !!o.bayat || o.yasDakika == null;
+}
+function ofisKisileri(){
+  const o = VERI.ofis || {}, liste = Array.isArray(o.personel) ? o.personel : [];
+  if(!ofisDogrulanmadi(o)) return liste;
+  return liste.map((k) => ({ ...k, durum:"notr", durumYazi:"doğrulanmadı" }));
+}
+
 function ekranOfis(){
-  const o = VERI.ofis || {}, kisiler = Array.isArray(o.personel) ? o.personel : [];
-  if(!kisiler.length){
-    return '<div class="kart uyari"><b>Personel verisi henüz aktarılmadı.</b>'
-      + '<div class="not">Panel anlık görüntüsü oluşturulmadı. Köprü görevi çalıştığında '
-      + '20 personel gerçek çalışma kayıtlarıyla burada görünecek. '
-      + 'Sahte personel durumu göstermiyorum.</div></div>';
-  }
+  const o = VERI.ofis || {}, kisiler = ofisKisileri();
+  const supheli = ofisDogrulanmadi(o), yok = !kisiler.length;
   const odalar = {};
   for(const k of kisiler){ (odalar[k.ekip || "diger"] ||= []).push(k); }
   const odaAd = { makam:"Genel Müdürlük", pazaryeri:"Pazaryerleri", operasyon:"Operasyon",
@@ -436,9 +442,11 @@ function ekranOfis(){
     analiz:"Analiz", destek:"Destek", denetim:"Denetim", diger:"Diğer" };
   let h = "";
   /* ESKI KAYIT ANLIK CALISMA GIBI GOSTERILMEZ. */
-  if(o.bayat && o.bayatUyarisi){
-    h += '<div class="kart hata"><b>Veri güncel değil.</b><div class="not">'
-      + kacar(o.bayatUyarisi)+'</div></div>';
+  if(supheli){
+    h += '<div class="kart hata"><b>Personel durumları doğrulanmadı.</b><div class="not">'
+      + kacar(yok ? "Personel verisi aktarılmadı. Kat planı boş gösteriliyor."
+                  : (o.bayatUyarisi || "Verinin yaşı bilinmiyor. Anlık çalışma durumu DEĞİLDİR."))
+      + '</div></div>';
   }
   /* ---- GERCEK 2D KAT PLANI ----
      19.12.2026: Mehmet Bey kutucuk listesini acikca reddetti. Bu bir kat
@@ -469,7 +477,7 @@ function ekranOfis(){
       + '<rect x="'+oda.x+'" y="'+oda.y+'" width="'+oda.g+'" height="'+oda.h+'" rx="8"/>'
       + '<text class="odaAd" x="'+(oda.x+9)+'" y="'+(oda.y+17)+'">'+kacar(oda.ad)+'</text>'
       + '<text class="odaSay" x="'+(oda.x+oda.g-9)+'" y="'+(oda.y+17)+'" text-anchor="end">'
-      + bugun+'/'+liste.length+'</text>';
+      + (yok ? '—' : (supheli ? '?' : bugun)+'/'+liste.length)+'</text>';
     /* Personel noktalari odanin icine satir satir dizilir. */
     const sutun = Math.max(1, Math.floor((oda.g - 18) / 30));
     liste.forEach((k, i) => {
@@ -489,16 +497,16 @@ function ekranOfis(){
     + '<div class="not">Odaya veya personel noktasına dokunun. '
     + 'Noktalar gerçek çalışma kaydından gelir; boş oda boş gösterilir.</div></div>';
 
-  h += '<div class="kart"><h2>2D Ofis · '+sayi(kisiler.length)+' personel</h2>'
+  h += '<div class="kart"><h2>2D Ofis · '+(yok ? 'personel verisi yok' : sayi(kisiler.length)+' personel')+'</h2>'
     + '<div class="sat"><span>Son veri güncellemesi</span><b>'+saat(o.guncellemeZamani)+'</b></div>'
     + '<div class="sat"><span>Tazelik</span>'
-    + rozet({durum: o.bayat ? "kotu" : (o.yasDakika != null && o.yasDakika <= 60 ? "iyi" : "bekle"),
+    + rozet({durum: supheli ? "kotu" : (o.yasDakika <= 60 ? "iyi" : "bekle"),
              yazi: o.yasDakika != null ? o.yasDakika + " dk önce" : "bilinmiyor"})+'</div>'
-    + '<div class="sat"><span>Bugün çalışan</span><b>'+sayi(o.bugunCalisan)+'</b></div>'
+    + '<div class="sat"><span>Bugün çalışan</span><b>'+(supheli ? "doğrulanmadı" : sayi(o.bugunCalisan))+'</b></div>'
     + '<div class="sat"><span>Kendi görevi olan</span><b>'+sayi(o.kendiGoreviOlan)+'</b></div>'
     + '<div class="sat"><span>Bilgisayara bağlı</span><b>'+sayi(o.bilgisayaraBagli)+'</b></div>'
     + '<div class="not">Noktalar gerçek çalışma kaydından gelir: yeşil bugün çalıştı, '
-    + 'sarı kaydı eski, gri kayıt yok.</div></div>';
+    + 'sarı kaydı eski, gri doğrulanmadı veya kayıt yok.</div></div>';
   for(const [ekip, liste] of Object.entries(odalar)){
     h += '<div class="oda" data-odaliste="'+kacar(ekip)+'">'+kacar(odaAd[ekip] || ekip)
       + '</div><div class="ofis">';
@@ -742,7 +750,7 @@ function ekranIslem(){
 
 /* ---- PERSONEL KARTI ---- */
 function kisiAc(kod){
-  const o = VERI.ofis || {}, kisi = (o.personel || []).find(x => x.kod === kod);
+  const o = VERI.ofis || {}, kisi = ofisKisileri().find(x => x.kod === kod);
   if(!kisi) return;
   const gorevler = (o.gorevler || []).filter(g => g.personel === kod);
   let h = '<h2 style="margin:0 0 4px;font-size:18px">'+kacar(kisi.unvan || kod)+'</h2>'
@@ -753,7 +761,7 @@ function kisiAc(kod){
     + kacar(kisi.sonGorev || "—")+'</b></div>'
     + '<div class="sat"><span>Son çalışma</span><b>'+saat(kisi.sonCalisma)+'</b></div>'
     + '<div class="sat"><span>Toplam kayıt</span><b>'+sayi(kisi.gorevKaydi)+'</b></div>'
-    + '<div class="sat"><span>Bugünkü kayıt</span><b>'+sayi(kisi.bugunku)+'</b></div>'
+    + '<div class="sat"><span>Bugünkü kayıt</span><b>'+(ofisDogrulanmadi(o) ? "doğrulanmadı" : sayi(kisi.bugunku))+'</b></div>'
     + '<div class="sat"><span>Çıktı üretilen</span><b>'+sayi(kisi.ciktili)+'</b></div>'
     + '<div class="sat"><span>Kendi zamanlanmış görevi</span>'
     + rozet({durum: kisi.kendiGorevi ? "iyi" : "kotu", yazi: kisi.kendiGorevi ? "var" : "yok"})+'</div>'
@@ -935,8 +943,8 @@ function ofis3dGonder(){
   if(!OFIS3D || !OFIS3D.hazir) return;
   const o = VERI.ofis || {};
   OFIS3D.cerceve.contentWindow.postMessage({ tip:"kadro",
-    kisiler:(o.personel || []).map(k => ({ kod:k.kod, durum:k.durum })) }, location.origin);
-  OFIS3D.bilgi.textContent = "Son veri: " + saat(o.guncellemeZamani) + (o.bayat ? " (eski)" : "")
+    kisiler:ofisKisileri().map(k => ({ kod:k.kod, durum:k.durum })) }, location.origin);
+  OFIS3D.bilgi.textContent = "Son veri: " + saat(o.guncellemeZamani) + (ofisDogrulanmadi(o) ? " (durumlar doğrulanmadı)" : "")
     + " · yeşil bugün kayıt, sarı eski, kırmızı sorun, halkasız doğrulanmadı";
 }
 function ofis3dAc(){
