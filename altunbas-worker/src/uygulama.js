@@ -1,4 +1,5 @@
 import { mobilBuyboxOku } from "./mobilbuybox.js";
+import { buyboxOzeti } from "./buyboxozet.js";
 import { hbCanliYapilandirildi, hbYapilandirildi } from "./hepsiburada.js";
 import { mobilOzetOku, mobilHbOku } from "./kopru.js";
 import { islemAl, kuyrukOku, ISLEM_TURLERI } from "./islem.js";
@@ -629,6 +630,7 @@ function ekranPazaryeri(){
     + '<div class="sat"><span>Bağlantı</span>'+rozet(ty.baglanti)+'</div>'
     + '<div class="sat"><span>Ürün / varyant</span><b>'+sayi(ty.urun)+' / '+sayi(ty.varyant)+'</b></div>'
     + '<div class="sat"><span>Buybox bizde</span><b>'+sayi(ty.buyboxBizde)+'</b></div>'
+    + '<div class="sat"><span>Buybox ölçülen (son 3 saat)</span><b>'+sayi(ty.buyboxOlculen)+' / '+sayi(ty.buyboxToplam)+'</b></div>'
     + '<div class="sat"><span>Açık iade</span><b>'+sayi(ty.acikIade)+'</b></div>'
     + '<div class="sat"><span>Son kontrol</span><b>'+saat(ty.sonKontrol)+'</b></div>'
     + '</div>';
@@ -1397,7 +1399,7 @@ export async function uygulamaIstegi(istek, env, durumOku) {
         trendyol: {
           baglanti: tyDurum,
           urun: d.urunToplam ?? null, varyant: d.varyantToplam ?? null,
-          buyboxBizde: d.buyboxBizde ?? null,
+          ...buyboxOzeti(d.buyboxHarita, d.buyboxSonDilim?.toplamBarkod),
           acikIade: d.acikIade ?? null,
           sonKontrol
         },
