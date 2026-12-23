@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ANAHTAR, SINIR, sepette365Adimi, sepette365Ozeti, bloklariAyristir, zarfDenetle, birlestir } from "../src/sepette365.js";
+import { ANAHTAR, SINIR, sepette365Adimi, sepette365Ozeti, bloklariAyristir, zarfDenetle, birlestir, ceyizGrubu, STOK_ETIKETI } from "../src/sepette365.js";
 import { uygulamaIstegi } from "../src/uygulama.js";
 import { urun, xml } from "./sepette365-ornek.mjs";
 
@@ -30,7 +30,7 @@ test("alanlar, aktif/adet ayrimi, fiyat ayri; indirim alanlari tasinmaz", () => 
   const s = bloklariAyristir(xml([urun(1), urun(2, { quantity: 0 }), urun(3, { active: 0 }),
     urun(4, { active: 0, quantity: 0 }), urun(5, { price: "1.234,50", quantity: "x" })]));
   const { sayim } = birlestir(s, null);
-  assert.deepEqual(sayim, { urun: 5, satista: 1, aktifStoksuz: 1, aktifStokBilinmiyor: 1, pasif: 2, pasifStoklu: 1, fiyatsiz: 1, cakisanBarkod: 0 });
+  assert.deepEqual(sayim, { urun: 5, satista: 1, aktifStoksuz: 1, aktifStokBilinmiyor: 1, pasif: 2, pasifStoklu: 1, fiyatsiz: 1, barkodsuz: 0, cakisanBarkod: 0 });
   assert.equal(s[0].length, 12);
   assert.equal(s[0][0], "S1");
   assert.equal(s[0][6], 15050);
@@ -107,4 +107,42 @@ test("mobil ucu kimliksiz istekte katalog vermez", async () => {
   const r = await uygulamaIstegi(new Request("https://x.invalid/uygulama/katalog"), env, async () => ({}));
   assert.ok(r.status >= 400);
   assert.doesNotMatch(await r.text(), /sayim/);
+});
+
+test("ceyiz: grup yalniz kategoriden, aksesuar disarida, addan tahmin yok", () => {
+  const beklenen = { "Beyaz Eşya > Buzdolabı": "buzdolabi", "ÇAMAŞIR MAKİNESİ": "camasirMakinesi",
+    "Kurutmalı Çamaşır Makinesi": "camasirMakinesi", "Çamaşır Kurutma Makinesi": "camasirMakinesi",
+    "Kurutma Makinesi": "kurutmaMakinesi", "Bulaşık Makinesi": "bulasikMakinesi", "Ankastre Fırın": "pisirme",
+    "Mikrodalga Fırın": "kucukEvAletleri", "Türk Kahvesi Makinesi": "kucukEvAletleri", "Ütü": "kucukEvAletleri",
+    "Televizyon": "televizyon", "Dikey Süpürge": "supurge", "Buzdolabı Aksesuarları": null,
+    "Bulaşık Deterjanı": null, "Klima": null, "Su Sebili": null, "": null };
+  for (const [k, g] of Object.entries(beklenen)) assert.equal(ceyizGrubu(k), g, k);
+  const c = birlestir(bloklariAyristir(xml([urun(1, { category: "Buzdolabı", productCode: "B-1" }),
+    urun(2, { category: "Buzdolabı", productCode: "b-1", quantity: 0 }), urun(3, { category: "Buzdolabı", productCode: "" }),
+    urun(4, { category: "Klima", name: "Buzdolabı kokulu klima" }), urun(5, { category: "" })])), null).ceyiz;
+  assert.deepEqual(c.gruplar.buzdolabi, { urun: 3, satista: 2, model: 1, modelsiz: 1 });
+  assert.deepEqual([c.kategorisiz, c.kapsamDisi, c.kapsamDisiKategoriler], [1, 1, [{ ad: "Klima", urun: 1 }]]);
+  assert.equal(c.kural, "oneri-onay-bekliyor");
+});
+
+test("satir ve alan eksikligi: kimlik/aktif yoksa tur reddedilir; diger eksikler sayilir", () => {
+  assert.throws(() => bloklariAyristir(xml([urun(1, { id: "" })])), /urun-id/);
+  assert.throws(() => bloklariAyristir(xml([urun(1, { active: "" })])), /aktif-alani/);
+  assert.throws(() => birlestir(bloklariAyristir(xml([])), null), /urun-yok/);
+  const { sayim } = birlestir(bloklariAyristir(xml([urun(1, { barcode: "" }), urun(2, { barcode: "" }),
+    urun(3, { price: "" }), urun(4, { currency: "" }), urun(5, { quantity: "" })])), null);
+  assert.deepEqual([sayim.barkodsuz, sayim.cakisanBarkod, sayim.fiyatsiz, sayim.aktifStokBilinmiyor], [2, 0, 2, 1]);
+});
+
+test("XML yoksa bagli degil; eskiyen katalog bayat; kaynak stogu fiziksel stok degil", async () => {
+  const { env, m } = ortam();
+  const r = await sepette365Adimi(env, { getir: async () => new Response("", { status: 404 }), simdi: T });
+  assert.equal(r.hata, "http-404");
+  assert.equal(m.has(ANAHTAR.katalog), false);
+  assert.equal((await sepette365Ozeti(env, T)).bagli, false);
+  await tur(env, xml([urun(1)]), T + 7 * SAAT);
+  const o = await sepette365Ozeti(env, T + 8 * SAAT);
+  assert.deepEqual([o.bayat, o.fizikselMagazaStogu, o.stokTuru, o.stokEtiketi], [false, false, "kaynak-xml", STOK_ETIKETI]);
+  assert.match(o.stokEtiketi, /fiziksel mağaza stoğu DEĞİLDİR/);
+  assert.equal((await sepette365Ozeti(env, T + 30 * SAAT)).bayat, true);
 });

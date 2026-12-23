@@ -13,13 +13,23 @@ Gerçek XML ile hiç denenmedi. Testlerin tamamı sentetik veriyle. `scheduled` 
 - Açıklama ve özellikler saklanmaz; metinlerden HTML atılır; DTD reddedilir, dış varlık çözülmez.
 - Boş, HTML, yarım, aşırı büyük veya ürün sayısı %30'dan fazla düşen kaynak eski kataloğu ezmez.
 
+## Çeyiz sayımı ve stok etiketi
+- Grup yalnız `category` alanından, model sayısı `productCode` alanından; ürün adından tahmin yok. Aksesuar/yedek/deterjan dışarıda.
+- Kural ÖNERİdir (`oneri-onay-bekliyor`): gerçek XML kategorileri görülünce `kapsamDisiKategoriler` ile doğrulanacak.
+- Stok yalnız XML kaynak stoğudur: `fizikselMagazaStogu: false`; ekrana bağlanırsa `stokEtiketi` gösterilmelidir.
+
+## Geri alma
+Bu PR birleştirilmedi; canlıda geri alınacak bir şey yoktur. Dalda son değişiklik: `git revert <commit>`.
+Birleştirildikten sonra: birleştirme commit'i `git revert -m 1 <commit>` ile geri alınır (squash ise `-m` olmadan).
+Zamanlayıcıya bağlanmadıkça KV'ye yazılmaz; Secret kaldırılırsa işleyici `kapali` döner. KV verisi silinmez.
+
 ## Bütçe (Node'da sentetik ~6,5 MB, 737 ürün; Cloudflare'de ÖLÇÜLMEDİ)
 | Adım | CPU |
 |---|---|
 | Tek seferde ayrıştırma (kullanılmıyor) | ~39–44 ms |
 | İndirme + zarf denetimi | ~6–8 ms |
 | Dilim (256 KB, 26 adet) | ort. ~2 ms, azami ~6 ms |
-| Birleştirme | ~2 ms |
+| Birleştirme + çeyiz sayımı | ~6 ms (sentetik; önceki ölçüm ~2 ms) |
 
 Ücretsiz plan sınırı çağrı başına 10 ms. Pay dar: canlıya almadan önce Cloudflare'de ölçülmeli
 (gerçek satırlar sentetikten büyükse durum belgesi ve CPU artar).

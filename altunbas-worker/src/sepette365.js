@@ -108,6 +108,47 @@ function sonKapanis(b) {
   return 0;
 }
 
+export const STOK_ETIKETI = "Sepette365 XML kaynak stoğu; fiziksel mağaza stoğu DEĞİLDİR.";
+
+/* Çeyiz grupları — ÖNERİ KURAL (yönetim onayı ve gerçek XML kategorileriyle doğrulama bekliyor).
+   Grup YALNIZ kategori alanından seçilir (ürün adından tahmin yok); model = productCode. Sıra önemlidir. */
+const CEYIZ_DISI = /aksesuar|yedek|parca|deterjan|filtre|sehpa|aparat/;
+export const CEYIZ_GRUPLARI = [
+  ["buzdolabi", /buzdolab/], ["camasirMakinesi", /camasir (yikama )?(ve |- ?)?(kurutma(li)? )?makin/],
+  ["bulasikMakinesi", /bulasik/], ["kurutmaMakinesi", /kurutma makin|kurutucu/],
+  ["kucukEvAletleri", /mikrodalga|kahve|cay mak|utu\b|utuler|tost|blender|mikser|fritoz|air ?fryer|su isitici|kettle/],
+  ["pisirme", /firin|ocak|davlumbaz|aspirator|ankastre set/],
+  ["televizyon", /televizyon|\btv\b/], ["supurge", /supurge/],
+];
+const sade = (s) => String(s || "").toLocaleLowerCase("tr-TR").replace(/ı/g, "i")
+  .normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+export const ceyizGrubu = (kategori) => {
+  const k = sade(kategori);
+  return !k || CEYIZ_DISI.test(k) ? null : CEYIZ_GRUPLARI.find(([, d]) => d.test(k))?.[0] ?? null;
+};
+
+export function ceyizSayimi(satirlar) {
+  const gruplar = Object.fromEntries(CEYIZ_GRUPLARI.map(([g]) => [g, { urun: 0, satista: 0, model: 0, modelsiz: 0 }]));
+  const modeller = new Map(), disi = new Map();
+  let kategorisiz = 0, kapsamDisi = 0;
+  for (const s of satirlar) {
+    const g = ceyizGrubu(s[5]);
+    if (!g) {
+      if (!s[5]) kategorisiz++;
+      else { kapsamDisi++; disi.set(s[5], (disi.get(s[5]) || 0) + 1); }
+      continue;
+    }
+    gruplar[g].urun++;
+    if (s[8] && s[9] > 0) gruplar[g].satista++;
+    const m = sade(s[2]);
+    if (!m) gruplar[g].modelsiz++;
+    else modeller.set(g, (modeller.get(g) || new Set()).add(m));
+  }
+  for (const [g, m] of modeller) gruplar[g].model = m.size;
+  return { kural: "oneri-onay-bekliyor", gruplar, kategorisiz, kapsamDisi,
+    kapsamDisiKategoriler: [...disi].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([ad, urun]) => ({ ad, urun })) };
+}
+
 export function birlestir(satirlar, onceki) {
   if (!satirlar.length) throw hata("urun-yok");
   const idler = new Set(), barkod = new Map();
@@ -118,8 +159,9 @@ export function birlestir(satirlar, onceki) {
   }
   if (onceki && satirlar.length < onceki.satirlar.length * (1 - SINIR.azamiDusus)) throw hata("supheli-dusus");
   const sayim = { urun: satirlar.length, satista: 0, aktifStoksuz: 0, aktifStokBilinmiyor: 0,
-    pasif: 0, pasifStoklu: 0, fiyatsiz: 0, cakisanBarkod: 0 };
+    pasif: 0, pasifStoklu: 0, fiyatsiz: 0, barkodsuz: 0, cakisanBarkod: 0 };
   for (const s of satirlar) {
+    if (!s[1]) sayim.barkodsuz++;
     if (!s[8]) { sayim.pasif++; if (s[9] > 0) sayim.pasifStoklu++; }
     else if (s[9] === null) sayim.aktifStokBilinmiyor++;
     else if (s[9] > 0) sayim.satista++; else sayim.aktifStoksuz++;
@@ -129,7 +171,7 @@ export function birlestir(satirlar, onceki) {
   const cakisan = [...barkod].filter(([, n]) => n > 1).map(([k]) => k);
   sayim.cakisanBarkod = cakisan.length;
   satirlar.sort((a, b) => a[0] < b[0] ? -1 : 1);
-  return { sayim, cakisanBarkodlar: cakisan, satirlar };
+  return { sayim, ceyiz: ceyizSayimi(satirlar), cakisanBarkodlar: cakisan, satirlar };
 }
 
 /* Her çağrı TEK adım yapar. Dönüş: {adim} — adres veya ürün verisi içermez. */
@@ -178,7 +220,8 @@ export async function sepette365Adimi(env, { getir = fetch, simdi = Date.now() }
     }
     const onceki = await kv.get(ANAHTAR.katalog, "json");
     const yeni = birlestir(d.satirlar, onceki);
-    const degisti = !onceki || JSON.stringify(onceki.satirlar) !== JSON.stringify(yeni.satirlar);
+    const degisti = !onceki || JSON.stringify(onceki.satirlar) !== JSON.stringify(yeni.satirlar)
+      || JSON.stringify(onceki.ceyiz) !== JSON.stringify(yeni.ceyiz); /* kural değişirse sayım da yenilenir */
     if (degisti) await kv.put(ANAHTAR.katalog, JSON.stringify({ degisti: simdi, ...yeni }));
     await yaz({ sonDeneme: d.sonDeneme, sonKontrol: d.sonDeneme, kaynakIzi: d.yeniIz });
     return { adim: "bitti", degisti, sayim: yeni.sayim };
@@ -193,5 +236,6 @@ export async function sepette365Ozeti(env, simdi = Date.now()) {
   const k = await env.DURUM.get(ANAHTAR.katalog, "json");
   if (!k) return { bagli: false, uyari: "Sepette365 kataloğu henüz alınmadı." };
   return { bagli: true, kaynak: "Sepette365 XML", sonKontrol: d.sonKontrol ?? null, degisti: k.degisti,
-    bayat: !d.sonKontrol || simdi - d.sonKontrol > SINIR.bayatMs, hata: d.hata ?? null, sayim: k.sayim };
+    bayat: !d.sonKontrol || simdi - d.sonKontrol > SINIR.bayatMs, hata: d.hata ?? null, sayim: k.sayim, ceyiz: k.ceyiz ?? null,
+    stokTuru: "kaynak-xml", fizikselMagazaStogu: false, stokEtiketi: STOK_ETIKETI };
 }
