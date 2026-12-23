@@ -12,7 +12,13 @@ const CERCEVE = `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8">
 #odak button{flex:none;min-height:36px;padding:0 12px;border:0;border-radius:18px;background:rgba(24,26,30,.82);color:#fff;font:13px system-ui,sans-serif}
 #odak button[aria-pressed="true"]{background:#0a4dbe}
 .etiket{position:fixed;display:none;transform:translate(-50%,-50%);padding:2px 6px;border-radius:5px;background:rgba(24,26,30,.85);color:#fff;font:600 11px system-ui,sans-serif;white-space:nowrap;pointer-events:none}
-#durum{bottom:60px}</style></head><body>
+@media (pointer:coarse){.etiket{pointer-events:auto;padding:6px 8px}}
+#durum{bottom:60px}
+@media (orientation:portrait) and (max-width:760px) and (min-height:640px){
+#sahnesarmal{height:calc(100% - 218px)}
+#odak{display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:44px;height:218px;box-sizing:border-box;overflow:hidden}
+#odak button{min-width:0;padding:0 2px;line-height:1.15}
+#durum{bottom:226px}}</style></head><body>
 <div id="sahnesarmal"><canvas id="sahne"></canvas></div><div id="odak"></div><div id="durum">3D sahne yükleniyor…</div>
 <script>
 (function(){
