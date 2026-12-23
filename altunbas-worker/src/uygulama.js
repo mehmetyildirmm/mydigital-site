@@ -325,8 +325,8 @@ button.birincil:disabled{opacity:.55}
 </header>
 <main id="govde"><div class="yukleniyor">Veri alınıyor…</div></main>
 <nav id="menu" role="tablist">
-  <button role="tab" data-ekran="ozet" aria-selected="true"><span class="ikon">📊</span>Özet</button>
-  <button role="tab" data-ekran="ofis" aria-selected="false"><span class="ikon">🏢</span>Ofis</button>
+  <button role="tab" data-ekran="ozet" aria-selected="false"><span class="ikon">📊</span>Özet</button>
+  <button role="tab" data-ekran="ofis" aria-selected="true"><span class="ikon">🏢</span>Ofis</button>
   <button role="tab" data-ekran="gorevler" aria-selected="false"><span class="ikon">✓</span>Görevler</button>
   <button role="tab" data-ekran="pazaryeri" aria-selected="false"><span class="ikon">🛒</span>Pazaryeri</button>
   <button role="tab" data-ekran="islem" aria-selected="false"><span class="ikon">✎</span>İşlem</button>
@@ -341,7 +341,7 @@ button.birincil:disabled{opacity:.55}
 <script>
 "use strict";
 const $ = (s) => document.querySelector(s);
-let VERI = null, PROFIL = null, EKRAN = "ozet", GOREV_SUZGEC = "bekliyor";
+let VERI = null, PROFIL = null, EKRAN = "ofis", GOREV_SUZGEC = "bekliyor";
 let ISLEM_IZIN = [], ISLEM_KUYRUK = [];
 let GALERI = null, GALERI_HATA = null, GALERI_YUKLENIYOR = false;
 let BB = null, BB_HATA = null, BB_YUKLENIYOR = false;
