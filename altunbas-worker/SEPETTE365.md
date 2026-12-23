@@ -1,0 +1,42 @@
+# Sepette365 katalog işleyici (TASLAK — canlıya bağlı DEĞİL)
+
+Gerçek XML ile hiç denenmedi. Testlerin tamamı sentetik veriyle. `scheduled` içinden çağrılmaz.
+
+## Varsayımlar (gerçek dosyayla doğrulanacak)
+- Kök `<products>`, her ürün öz niteliksiz `<product>`, alanlar alt etiket.
+- `active` 0/1, `quantity` tam sayı, `price` ondalık (binlik ayırıcı yok), `currency` TRY.
+- `description`/`detail` içinde düz `</product>` geçmez (geçerse tur reddedilir, eski katalog kalır).
+
+## Kurallar
+- Anahtar `id`; çakışan `id` tüm turu reddeder. Çakışan barkod işaretlenir, barkodla eşleme yapılmaz.
+- Stok durumu (`active` + `quantity`) ve fiyat ayrı. `listPrice` / `in_discount` alınmaz; indirim iddiası üretilmez.
+- Açıklama ve özellikler saklanmaz; metinlerden HTML atılır; DTD reddedilir, dış varlık çözülmez.
+- Boş, HTML, yarım, aşırı büyük veya ürün sayısı %30'dan fazla düşen kaynak eski kataloğu ezmez.
+
+## Bütçe (Node'da sentetik ~6,5 MB, 737 ürün; Cloudflare'de ÖLÇÜLMEDİ)
+| Adım | CPU |
+|---|---|
+| Tek seferde ayrıştırma (kullanılmıyor) | ~39–44 ms |
+| İndirme + zarf denetimi | ~6–8 ms |
+| Dilim (256 KB, 26 adet) | ort. ~2 ms, azami ~6 ms |
+| Birleştirme | ~2 ms |
+
+Ücretsiz plan sınırı çağrı başına 10 ms. Pay dar: canlıya almadan önce Cloudflare'de ölçülmeli
+(gerçek satırlar sentetikten büyükse durum belgesi ve CPU artar).
+KV: tur başına ~30 yazma, 6 saatte bir tur ≈ 120/gün (sınır 1.000; mevcut kullanım buna eklenir).
+Yedek yol: ölçüm 10 ms'yi aşarsa dilimi küçült; yetmezse ücretli Workers planı (ayrı onay, fiyat teyidi gerekir).
+
+## Yetkili erişim
+`GET /uygulama/katalog`: mevcut Cloudflare Access + rol kapısı; yalnız sayımlar, tazelik ve hata kodu.
+Ürün satırları KV'de (`sepette365:katalog`), dışarı açan uç yok. Ofis ekranına bağlama ayrı iş.
+
+## Etkinleştirme (bu PR'da YOK)
+1. Secret `SEPETTE365_XML_URL` (yalnız bu Worker; adres repoya, sohbete, loga yazılmaz).
+2. `scheduled` içinde, başka iş olmayan dakikalarda `sepette365Adimi(env)` çağrısı (ayrı küçük PR).
+3. Cloudflare'de CPU ölçümü, ilk turun sayımlarının paneldeki XML sayımlarıyla karşılaştırılması.
+
+## Cube Ajans bağımlılık envanteri (bu depo)
+- `src/index.js` `tabloAnaliz` uyarı metni: "Cube Ajas bağlantısı yok" (yalnız metin).
+- `src/hepsiburada.js` başlık yorumu; `KURULUM.md` "dokunmaz" notu.
+- Bu depoda Cube API çağrısı veya Cube ekranı bulunmadı. Metinler bu PR'da değiştirilmedi.
+- Depo dışı zamanlanmış görevler ayrıca izlenir. Tarihsel kayıtlar silinmez.

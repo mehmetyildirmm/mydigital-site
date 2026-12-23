@@ -1,4 +1,5 @@
 import { mobilBuyboxOku } from "./mobilbuybox.js";
+import { sepette365Ozeti } from "./sepette365.js";
 import { hbCanliYapilandirildi, hbYapilandirildi } from "./hepsiburada.js";
 import { mobilOzetOku, mobilHbOku } from "./kopru.js";
 import { islemAl, kuyrukOku, ISLEM_TURLERI } from "./islem.js";
@@ -1193,6 +1194,18 @@ export async function uygulamaIstegi(istek, env, durumOku) {
     } catch {
       return Response.json({hata:"Buybox kayıtları okunamadı."},{status:503,headers:h});
     }
+  }
+
+  /* Sepette365 katalog ÖZETİ (yalnız sayımlar, salt okunur). Aynı Access + rol kapısı. */
+  if (yol === "katalog") {
+    const h = {...basliklar, "cache-control":"private, no-store"};
+    if (istek.method !== "GET") return Response.json({hata:"Salt okunur."},{status:405,headers:h});
+    const k = await accessDogrula(istek,env);
+    if (!k.gecerli) return Response.json({hata:"yetkisiz"},{status:k.kod,headers:h});
+    const r = await rolBul(env,k.eposta);
+    if (!yetkisiVar(r.rol,"buybox.oku")) return Response.json({hata:"yetki yok"},{status:403,headers:h});
+    try { return Response.json(await sepette365Ozeti(env),{headers:h}); }
+    catch { return Response.json({hata:"Katalog özeti okunamadı."},{status:503,headers:h}); }
   }
 
   /* ---- PROFİL UCU: KULLANICININ ROLÜ VE YETKİLERİ ----
