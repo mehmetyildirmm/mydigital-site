@@ -108,12 +108,14 @@ function sonKapanis(b) {
   return 0;
 }
 
-export const STOK_ETIKETI = "Sepette365 XML kaynak stoğu; fiziksel mağaza stoğu DEĞİLDİR.";
+export const STOK_ETIKETI = "Sepette365 XML kaynak stoğu; fiziksel mağaza stoğu DEĞİLDİR. \"Kaynak stoklu\" satışa hazır anlamına gelmez (fiyatı eksik olabilir).";
 
 /* Çeyiz grupları — ÖNERİ KURAL (yönetim onayı ve gerçek XML kategorileriyle doğrulama bekliyor).
    Grup YALNIZ kategori alanından seçilir (ürün adından tahmin yok); model = productCode. Sıra önemlidir. */
-const CEYIZ_DISI = /aksesuar|yedek|parca|deterjan|filtre|sehpa|aparat/;
+const CEYIZ_DISI = /aksesuar|yedek|parcalari|deterjan|filtre|sehpa|aparat/;
 export const CEYIZ_GRUPLARI = [
+  /* Paket önce gelir: set, tekil beyaz eşya adetlerine KATILMAZ. */
+  ["ceyizSetleri", /ceyiz/],
   ["buzdolabi", /buzdolab/], ["camasirMakinesi", /camasir (yikama )?(ve |- ?)?(kurutma(li)? )?makin/],
   ["bulasikMakinesi", /bulasik/], ["kurutmaMakinesi", /kurutma makin|kurutucu/],
   ["kucukEvAletleri", /mikrodalga|kahve|cay mak|utu\b|utuler|tost|blender|mikser|fritoz|air ?fryer|su isitici|kettle/],
@@ -127,8 +129,10 @@ export const ceyizGrubu = (kategori) => {
   return !k || CEYIZ_DISI.test(k) ? null : CEYIZ_GRUPLARI.find(([, d]) => d.test(k))?.[0] ?? null;
 };
 
+const fiyatEksik = (s) => s[6] === null || s[6] <= 0 || s[7] !== "TRY";
+
 export function ceyizSayimi(satirlar) {
-  const gruplar = Object.fromEntries(CEYIZ_GRUPLARI.map(([g]) => [g, { urun: 0, satista: 0, model: 0, modelsiz: 0 }]));
+  const gruplar = Object.fromEntries(CEYIZ_GRUPLARI.map(([g]) => [g, { urun: 0, kaynakStoklu: 0, kaynakStokluFiyatsiz: 0, model: 0, modelsiz: 0 }]));
   const modeller = new Map(), disi = new Map();
   let kategorisiz = 0, kapsamDisi = 0;
   for (const s of satirlar) {
@@ -139,7 +143,10 @@ export function ceyizSayimi(satirlar) {
       continue;
     }
     gruplar[g].urun++;
-    if (s[8] && s[9] > 0) gruplar[g].satista++;
+    if (s[8] && s[9] > 0) {
+      gruplar[g].kaynakStoklu++;
+      if (fiyatEksik(s)) gruplar[g].kaynakStokluFiyatsiz++;
+    }
     const m = sade(s[2]);
     if (!m) gruplar[g].modelsiz++;
     else modeller.set(g, (modeller.get(g) || new Set()).add(m));
@@ -158,14 +165,14 @@ export function birlestir(satirlar, onceki) {
     if (s[1]) barkod.set(s[1], (barkod.get(s[1]) || 0) + 1);
   }
   if (onceki && satirlar.length < onceki.satirlar.length * (1 - SINIR.azamiDusus)) throw hata("supheli-dusus");
-  const sayim = { urun: satirlar.length, satista: 0, aktifStoksuz: 0, aktifStokBilinmiyor: 0,
+  const sayim = { urun: satirlar.length, kaynakStoklu: 0, kaynakStokluFiyatsiz: 0, aktifStoksuz: 0, aktifStokBilinmiyor: 0,
     pasif: 0, pasifStoklu: 0, fiyatsiz: 0, barkodsuz: 0, cakisanBarkod: 0 };
   for (const s of satirlar) {
     if (!s[1]) sayim.barkodsuz++;
     if (!s[8]) { sayim.pasif++; if (s[9] > 0) sayim.pasifStoklu++; }
     else if (s[9] === null) sayim.aktifStokBilinmiyor++;
-    else if (s[9] > 0) sayim.satista++; else sayim.aktifStoksuz++;
-    if (s[6] === null || s[6] <= 0 || s[7] !== "TRY") sayim.fiyatsiz++;
+    else if (s[9] > 0) { sayim.kaynakStoklu++; if (fiyatEksik(s)) sayim.kaynakStokluFiyatsiz++; } else sayim.aktifStoksuz++;
+    if (fiyatEksik(s)) sayim.fiyatsiz++;
   }
   /* Çakışan barkodla eşleme YAPILMAZ; anahtar her zaman id'dir. */
   const cakisan = [...barkod].filter(([, n]) => n > 1).map(([k]) => k);

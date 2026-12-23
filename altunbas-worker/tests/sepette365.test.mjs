@@ -30,7 +30,7 @@ test("alanlar, aktif/adet ayrimi, fiyat ayri; indirim alanlari tasinmaz", () => 
   const s = bloklariAyristir(xml([urun(1), urun(2, { quantity: 0 }), urun(3, { active: 0 }),
     urun(4, { active: 0, quantity: 0 }), urun(5, { price: "1.234,50", quantity: "x" })]));
   const { sayim } = birlestir(s, null);
-  assert.deepEqual(sayim, { urun: 5, satista: 1, aktifStoksuz: 1, aktifStokBilinmiyor: 1, pasif: 2, pasifStoklu: 1, fiyatsiz: 1, barkodsuz: 0, cakisanBarkod: 0 });
+  assert.deepEqual(sayim, { urun: 5, kaynakStoklu: 1, kaynakStokluFiyatsiz: 0, aktifStoksuz: 1, aktifStokBilinmiyor: 1, pasif: 2, pasifStoklu: 1, fiyatsiz: 1, barkodsuz: 0, cakisanBarkod: 0 });
   assert.equal(s[0].length, 12);
   assert.equal(s[0][0], "S1");
   assert.equal(s[0][6], 15050);
@@ -120,7 +120,7 @@ test("ceyiz: grup yalniz kategoriden, aksesuar disarida, addan tahmin yok", () =
   const c = birlestir(bloklariAyristir(xml([urun(1, { category: "Buzdolabı", productCode: "B-1" }),
     urun(2, { category: "Buzdolabı", productCode: "b-1", quantity: 0 }), urun(3, { category: "Buzdolabı", productCode: "" }),
     urun(4, { category: "Klima", name: "Buzdolabı kokulu klima" }), urun(5, { category: "" })])), null).ceyiz;
-  assert.deepEqual(c.gruplar.buzdolabi, { urun: 3, satista: 2, model: 1, modelsiz: 1 });
+  assert.deepEqual(c.gruplar.buzdolabi, { urun: 3, kaynakStoklu: 2, kaynakStokluFiyatsiz: 0, model: 1, modelsiz: 1 });
   assert.deepEqual([c.kategorisiz, c.kapsamDisi, c.kapsamDisiKategoriler], [1, 1, [{ ad: "Klima", urun: 1 }]]);
   assert.equal(c.kural, "oneri-onay-bekliyor");
 });
@@ -145,4 +145,15 @@ test("XML yoksa bagli degil; eskiyen katalog bayat; kaynak stogu fiziksel stok d
   assert.deepEqual([o.bayat, o.fizikselMagazaStogu, o.stokTuru, o.stokEtiketi], [false, false, "kaynak-xml", STOK_ETIKETI]);
   assert.match(o.stokEtiketi, /fiziksel mağaza stoğu DEĞİLDİR/);
   assert.equal((await sepette365Ozeti(env, T + 30 * SAAT)).bayat, true);
+});
+
+test("ceyiz setleri ayri grup; '3 Parça' dislanmaz; fiyatsiz stok satisa hazir sayilmaz", () => {
+  for (const k of ["Çeyiz Setleri", "3 Parça Çeyiz Seti", "Beyaz Eşya > Çeyiz Setleri", "Buzdolabı + Bulaşık Çeyiz Paketi"])
+    assert.equal(ceyizGrubu(k), "ceyizSetleri", k);
+  for (const k of ["Çeyiz Seti Aksesuarları", "Süpürge Yedek Parça", "Süpürge Parçaları"]) assert.equal(ceyizGrubu(k), null, k);
+  const k = birlestir(bloklariAyristir(xml([urun(1, { category: "Çeyiz Setleri", price: "" }),
+    urun(2, { category: "Çeyiz Setleri", currency: "USD" }), urun(3, { category: "Buzdolabı" })])), null);
+  assert.deepEqual([k.ceyiz.gruplar.ceyizSetleri.urun, k.ceyiz.gruplar.ceyizSetleri.kaynakStoklu,
+    k.ceyiz.gruplar.ceyizSetleri.kaynakStokluFiyatsiz, k.ceyiz.gruplar.buzdolabi.urun], [2, 2, 2, 1]);
+  assert.deepEqual([k.sayim.kaynakStoklu, k.sayim.kaynakStokluFiyatsiz, "satista" in k.sayim], [3, 2, false]);
 });

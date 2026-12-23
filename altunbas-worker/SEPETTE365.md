@@ -15,8 +15,12 @@ Gerçek XML ile hiç denenmedi. Testlerin tamamı sentetik veriyle. `scheduled` 
 
 ## Çeyiz sayımı ve stok etiketi
 - Grup yalnız `category` alanından, model sayısı `productCode` alanından; ürün adından tahmin yok. Aksesuar/yedek/deterjan dışarıda.
+- "Çeyiz Setleri" ayrı `ceyizSetleri` grubudur ve tekil beyaz eşya adetlerine katılmaz.
+- `kaynakStoklu` = aktif + adet>0; satışa hazır demek değildir (`kaynakStokluFiyatsiz` ayrıca sayılır).
 - Kural ÖNERİdir (`oneri-onay-bekliyor`): gerçek XML kategorileri görülünce `kapsamDisiKategoriler` ile doğrulanacak.
 - Stok yalnız XML kaynak stoğudur: `fizikselMagazaStogu: false`; ekrana bağlanırsa `stokEtiketi` gösterilmelidir.
+
+CPU rakamları yalnız sentetik Node ölçümüdür; Cloudflare'de 10 ms aşılabilir.
 
 ## Geri alma
 Bu PR birleştirilmedi; canlıda geri alınacak bir şey yoktur. Dalda son değişiklik: `git revert <commit>`.
