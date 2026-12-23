@@ -51,3 +51,10 @@ ACCESS_AUD = "e8d50a0b3694cb8c6bcb57ee022c36a1138c2cc841ef1e7c2b635a4bb99cf124"
 # gecerli jetonu "baska Access takimindan" diye REDDEDERDI ve JWKS anahtarlari
 # yanlis adresten cekilirdi.
 ACCESS_TEAM = "steep-brook-0149.cloudflareaccess.com"
+
+# ---- WORKER PREVIEWS (yalnız dal ön izlemesi) ----
+# Previews üretim ayarlarını MİRAS ALMAZ; bu blok bilerek yalnız sürüm etiketi taşır.
+# KV, R2, Secret, ACCESS_* ve cron BAĞLANMAZ: ön izlemede kapılar kapalı doğar (401/503).
+# Buraya üretim bağlaması EKLENMEZ (tests/onizleme.test.mjs denetler).
+[previews.vars]
+SURUM = "onizleme"
