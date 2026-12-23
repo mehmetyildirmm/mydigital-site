@@ -15,3 +15,16 @@ test("bayat veya hic olcum yoksa sifir degil bos doner", () => {
   assert.equal(buyboxOzeti(h, 3, t + 3 * 3600_000).buyboxBizde, null);
   assert.equal(buyboxOzeti(undefined, undefined, t).buyboxBizde, null);
 });
+
+test("ekran: olculmemis deger 0 degil tire; eksik kapsam yazilir", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("../src/uygulama.js", import.meta.url), "utf8");
+  const bas = src.indexOf("Buybox bizde (ölçülenler içinde)"), son = src.indexOf("Açık iade", bas);
+  const govde = src.slice(src.lastIndexOf("+ '", bas), src.lastIndexOf("+ '", son));
+  const ciz = new Function("ty", "const sayi=v=>Number.isFinite(Number(v))?String(Number(v)):'—';"
+    + "const bbSayi=(v,b)=>v==null?'—':b(v); return ''" + govde);
+  const yok = ciz({ buyboxBizde: null, buyboxOlculen: 0, buyboxToplam: null });
+  assert.match(yok, /içinde\)<\/span><b>—</);
+  assert.match(ciz({ buyboxBizde: 3, buyboxOlculen: 250, buyboxToplam: 255 }), /Kapsam eksik: 5 ürün/);
+  assert.doesNotMatch(ciz({ buyboxBizde: 3, buyboxOlculen: 255, buyboxToplam: 255 }), /Kapsam eksik/);
+});
