@@ -105,6 +105,13 @@ export function sirasiGelenler(dakika, sonCalisma = {}) {
   return secim;
 }
 
+/* Sepette365 katalog adımı: 4 dakikada bir KENDİ turu (10 ms CPU bütçesi yalnız onun).
+   Çizelgede stok, buybox veya hbCanli olan dakikalar atlanır. Telafiye değil, yalnız
+   dakikaya bakar: KV'deki sonCalisma eski kaldığı için telafi listesi neredeyse hep doludur. */
+export function sepetDakikasi(dakika) {
+  return dakika % 4 === 2 && !sirasiGelenler(dakika).some((a) => AGIR.has(a) || a === "hbCanli");
+}
+
 /** Geriye dönük uyumluluk: tek iş isteyen çağrılar için. */
 export function sirasiGelen(dakika, sonCalisma = {}) {
   const l = sirasiGelenler(dakika, sonCalisma);
