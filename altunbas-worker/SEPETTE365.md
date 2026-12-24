@@ -1,6 +1,6 @@
 # Sepette365 katalog işleyici
 
-24.12.2026: mevcut dakikalık zamanlayıcıya bağlandı (ağır iş olmayan dakikalarda, diğer kayıtlardan sonra, tek adım). Testler sentetik; gerçek XML sonucu `sistem_durumu.sepette365` alanından izlenir. Aşağıdaki "bu PR'da YOK" notları önceki taslağa aittir.
+24.12.2026: mevcut dakikalık zamanlayıcıya bağlandı (4 dakikada bir kendi turu; stok/buybox/hbCanli dakikaları atlanır). Testler sentetik; gerçek XML sonucu `sistem_durumu.sepette365` alanından izlenir. Aşağıdaki "bu PR'da YOK" notları önceki taslağa aittir.
 Geri alma: birleştirme commit'ini `git revert -m 1` ile geri al; Secret ve KV verisi silinmez.
 
 ## Varsayımlar (gerçek dosyayla doğrulanacak)

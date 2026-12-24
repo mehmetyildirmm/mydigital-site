@@ -172,9 +172,13 @@ test("indirme yarida kesilirse her dakika yeniden indirilmez; ozet tam katalogu 
   assert.doesNotMatch(JSON.stringify(o), /gizli-adres|SIR/);
 });
 
-test("zamanlayici: sepette365 yalniz agir is yokken ve digerlerinin kaydindan SONRA calisir", async () => {
-  const { readFile } = await import("node:fs/promises");
-  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
-  assert.match(src, /isler\.length > 2 \|\| isler\.some\(\(is\) => AGIR\.has\(is\)\)\) return;/);
-  assert.ok(src.indexOf("await durumYaz(env, d, yeni, zorla)") < src.lastIndexOf("await sepette365Turu(env, isler);"));
+test("zamanlayici: sepette365 kendi dakikasinda; agir is ve hbCanli ile cakismaz, tur 3 saate sigar", async () => {
+  const { sepetDakikasi, sirasiGelenler } = await import("../src/zamanlayici.js");
+  let son = 0, aralik = 0, adet = 0;
+  for (let m = 0; m < 1440; m++) {
+    if (!sepetDakikasi(m)) continue;
+    assert.ok(!sirasiGelenler(m).some((a) => ["stok", "buybox", "hbCanli"].includes(a)));
+    aralik = Math.max(aralik, m - son); son = m; adet++;
+  }
+  assert.ok(adet >= 180 && aralik <= 16, JSON.stringify({ adet, aralik }));
 });

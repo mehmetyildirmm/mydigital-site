@@ -15,7 +15,7 @@
  *     her adres, yöntem, parametre ve gövde baştan reddedilir (varsayılan: reddet).
  */
 
-import { ARALIKLAR, AGIR, sirasiGelenler, ONEM, bildirimGonderilsinMi, buyboxDegerlendir } from "./zamanlayici.js";
+import { ARALIKLAR, sepetDakikasi, sirasiGelenler, ONEM, bildirimGonderilsinMi, buyboxDegerlendir } from "./zamanlayici.js";
 /* Hepsiburada SIT (test) — TAMAMEN AYRI modül, salt okunur, ayrı beyaz liste.
    Trendyol akışına hiçbir noktada karışmaz. */
 import { medyaListe, medyaBilgi, medyaOku, medyaOzet, medyaButunluk, medyaAnahtarDenetle,
@@ -1260,10 +1260,13 @@ export const ISLER = {
 async function turCalistir(env) {
   const simdi = new Date();
   const dakika = Math.floor(simdi.getTime() / 60000);
+  /* Sepette365 işi varsa bu dakika yalnız onundur; diğerleri sonraki dakikada telafi edilir.
+     İş yoksa ("bekle"/"kapali") normal tur aynen devam eder. */
+  if (sepetDakikasi(dakika) && await sepette365Turu(env)) return;
   const d = await kvOku(env, "durum", {});
   const son = d.sonCalisma || {};
   const isler = sirasiGelenler(dakika, son);
-  if (!isler.length) { await sepette365Turu(env, isler); return; }
+  if (!isler.length) return;
   const yeni = { ...d };
   const yeniSon = { ...son };
   for (const is of isler) {
@@ -1310,13 +1313,13 @@ async function turCalistir(env) {
   const zorla = simdi.getUTCMinutes() % 20 === 0 || sayilmamis > 0;
   const yazildi = await durumYaz(env, d, yeni, zorla);
   if (!yazildi) yeni.kvGunluk = d.kvGunluk;   /* yazılmadıysa sayaç ilerlemez */
-  /* EN SON: kesilse bile yukarıdaki işlerin kaydı yazılmış olur. */
-  await sepette365Turu(env, isler);
 }
 
-async function sepette365Turu(env, isler) {
-  if (isler.length > 2 || isler.some((is) => AGIR.has(is))) return;
-  try { await sepette365Adimi(env); } catch (_) { /* adres sızmasın; durum sistem_durumu'nda */ }
+async function sepette365Turu(env) {
+  try {
+    const r = await sepette365Adimi(env);
+    return r.adim !== "bekle" && r.adim !== "kapali";
+  } catch (_) { return false; /* adres sızmasın; durum sistem_durumu'nda */ }
 }
 
 /* ---------- Satın Alma ve Ürün Portföyü Analizi ----------
