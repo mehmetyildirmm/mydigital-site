@@ -43,7 +43,8 @@ Yedek yol: ölçüm 10 ms'yi aşarsa dilimi küçült; yetmezse ücretli Workers
 
 ## Yetkili erişim
 `GET /uygulama/katalog`: mevcut Cloudflare Access + rol kapısı; yalnız sayımlar, tazelik ve hata kodu.
-Ürün satırları KV'de (`sepette365:katalog`), dışarı açan uç yok. Ofis ekranına bağlama ayrı iş.
+Ürün satırları KV'de (`sepette365:katalog`). Tek okuma yolu yetkili MCP aracı `sepette365_urunler`
+(mevcut `/mcp` jeton kapısı; açık rota yok, KV'ye yazmaz, sayfa en fazla 50, XML adresi ve maliyet dönmez).
 
 ## Etkinleştirme (bu PR'da YOK)
 1. Secret `SEPETTE365_XML_URL` (yalnız bu Worker; adres repoya, sohbete, loga yazılmaz).

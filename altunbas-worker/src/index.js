@@ -30,7 +30,7 @@ import { uygulamaIstegi, accessTakimAlani } from "./uygulama.js";
 import { firsatYaz, firsatOku, firsatRet } from "./firsatlar.js";
 import { firsatlariIsle, firsatBildirimiOnayla, firsatListesi, bildirimMetni, bildirimImzasi, katalogSayfasi, buyboxYazmaButcesi } from "./buyboxfirsat.js";
 import { buyboxHaritaGuncelle } from "./buyboxozet.js";
-import { sepette365Adimi, sepette365Ozeti } from "./sepette365.js";
+import { sepette365Adimi, sepette365Ozeti, sepette365Urunler } from "./sepette365.js";
 import { mobilOzetYaz } from "./kopru.js";
 import { kuyrukOku, kuyrukIsle } from "./islem.js";
 import { uretimIstegi, uretimOtoDenetim, uretimBiletUret } from "./uretim.js";
@@ -1921,6 +1921,15 @@ const ARACLAR = [
     inputSchema: { type: "object", properties: { dilim: { type: "number" }, dilimBoyu: { type: "number" }, satirsiz: { type: "boolean" } } } },
   { name: "tablo_buybox", description: "Panel icin buybox tablosu: satistaki TUM urunler 10'arli gruplarla okunur. kapsam alani kac urun okundugunu soyler.",
     inputSchema: { type: "object", properties: { enFazla: { type: "number" } } } },
+  { name: "sepette365_urunler", description: "Sepette365 XML kaynak kataloğundaki ürünleri sayfa sayfa okur (SALT OKUNUR; sayfa en fazla 50). Stok XML kaynak stoğudur, fiziksel mağaza stoğu değildir. Maliyet ve indirim bilgisi yoktur.",
+    annotations: { readOnlyHint: true },
+    inputSchema: { type: "object", additionalProperties: false, properties: {
+      grup: { type: "string", enum: ["tumu", "ceyizSetleri", "buzdolabi", "camasirMakinesi", "bulasikMakinesi", "kurutmaMakinesi", "kucukEvAletleri", "pisirme", "televizyon", "supurge", "diger"] },
+      aktif: { type: "string", enum: ["tumu", "aktif", "pasif"] },
+      stok: { type: "string", enum: ["tumu", "stoklu", "stoksuz", "bilinmiyor"] },
+      ara: { type: "string", maxLength: 60, description: "ad, model, barkod veya marka" },
+      sayfa: { type: "integer", minimum: 1 }, boyut: { type: "integer", minimum: 1, maximum: 50 },
+    } } },
   { name: "sistem_durumu", description: "Bağlantı durumu, son başarılı kontrol, hata kayıtları ve bildirim geçmişi.",
     inputSchema: { type: "object", properties: {} } },
   { name: "tablo_analiz", description: "SATIN ALMA ANALIZI: stok (varyant bazinda), buybox ve satis hizi tek tabloda birlestirilir. Urunler A/C/D/E gruplarina ve 1-5 oncelik seviyelerine ayrilir, her kararin gerekcesi yazilir. Elde olmayan veriler (alis maliyeti, kargo, yorum, Akakce, Hepsiburada canli) BOS birakilir ve eksikNedenleri alaninda neden eksik olduklari acikca yazilir. Satir listesi dilim parametresiyle parca parca alinir. satirsiz=true yalnizca ozeti doner.",
@@ -2006,6 +2015,7 @@ async function aracCalistir(env, ad, args = {}) {
     case "tablo_stok": return tabloStok(env, args);
     case "tablo_buybox": return tabloBuybox(env, args);
     case "sistem_durumu": return saglik(env);
+    case "sepette365_urunler": return sepette365Urunler(env, args);
     case "tablo_analiz": return tabloAnaliz(env, args);
     case "hb_canli_test": return hbCanliBaglantiTesti(env);
     case "mobil_kuyruk_oku": return kuyrukOku(env);

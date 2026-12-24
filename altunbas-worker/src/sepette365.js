@@ -253,3 +253,90 @@ export async function sepette365Ozeti(env, simdi = Date.now()) {
     bayat: !d.sonKontrol || simdi - d.sonKontrol > SINIR.bayatMs, hata: d.hata ?? null, sayim: k.sayim, ceyiz: k.ceyiz ?? null,
     stokTuru: "kaynak-xml", fizikselMagazaStogu: false, stokEtiketi: STOK_ETIKETI };
 }
+
+/* ---- Ürün okuma (MCP aracı sepette365_urunler) — SALT OKUNUR. Kaynağa istek atmaz, KV'ye yazmaz.
+   Dönen alanlar BİLEREK sayılıdır: görsel, liste fiyatı, indirim, maliyet ve XML adresi yoktur. */
+export const URUN_SAYFA_AZAMI = 50;
+/* Arama sadeleştirmesi: sade() satır başına pahalı (NFD); 10 ms CPU sınırı için hafif eşleme. */
+const HARF = { "ç": "c", "ğ": "g", "ı": "i", "ö": "o", "ş": "s", "ü": "u", "â": "a", "î": "i", "û": "u", "\u0307": "" };
+const aramaMetni = (s) => s.toLowerCase().replace(/[çğıöşüâîû\u0307]/g, (h) => HARF[h]);
+const SUZGEC = {
+  grup: ["tumu", ...CEYIZ_GRUPLARI.map(([g]) => g), "diger"],
+  aktif: ["tumu", "aktif", "pasif"],
+  stok: ["tumu", "stoklu", "stoksuz", "bilinmiyor"],
+};
+const ALANLAR = new Set([...Object.keys(SUZGEC), "ara", "sayfa", "boyut"]);
+
+function girdi(a) {
+  if (a === null || typeof a !== "object" || Array.isArray(a)) return { hataliAlan: "girdi" };
+  const fazla = Object.keys(a).find((k) => !ALANLAR.has(k));
+  if (fazla !== undefined) return { hataliAlan: "bilinmeyen-alan" };
+  const g = {};
+  for (const [ad, izinli] of Object.entries(SUZGEC)) {
+    g[ad] = a[ad] ?? "tumu";
+    if (!izinli.includes(g[ad])) return { hataliAlan: ad };
+  }
+  g.sayfa = a.sayfa ?? 1;
+  g.boyut = a.boyut ?? URUN_SAYFA_AZAMI;
+  if (!Number.isInteger(g.sayfa) || g.sayfa < 1 || g.sayfa > 100000) return { hataliAlan: "sayfa" };
+  if (!Number.isInteger(g.boyut) || g.boyut < 1 || g.boyut > URUN_SAYFA_AZAMI) return { hataliAlan: "boyut" };
+  const ara = a.ara ?? "";
+  if (typeof ara !== "string" || ara.length > 60) return { hataliAlan: "ara" };
+  g.ara = aramaMetni(ara).replace(/\s+/g, " ").trim();
+  return g;
+}
+
+/* XML adresinin kendisi veya içindeki anahtar, ürün bağlantısında ASLA dışarı çıkmaz. */
+function gizliParcalar(adres) {
+  try {
+    const u = new URL(adres);
+    return [adres, u.pathname, ...u.searchParams.values()].filter((p) => p.length >= 6);
+  } catch (_) { return []; }
+}
+
+export async function sepette365Urunler(env, args = {}, simdi = Date.now()) {
+  const g = girdi(args);
+  if (g.hataliAlan) return { hata: "gecersiz-girdi", alan: g.hataliAlan };
+  let k, d;
+  try {
+    k = await env.DURUM.get(ANAHTAR.katalog, "json");
+    d = (await env.DURUM.get(ANAHTAR.durum, "json")) || {};
+  } catch (_) { return { bagli: false, hata: "katalog-okunamadi" }; }
+  if (!k || !Array.isArray(k.satirlar)) return { bagli: false, hata: d.hata ?? "katalog-yok" };
+
+  const gizli = gizliParcalar(env.SEPETTE365_XML_URL || "");
+  const grupOnbellek = new Map();
+  const grubu = (kategori) => {
+    let v = grupOnbellek.get(kategori);
+    if (v === undefined) grupOnbellek.set(kategori, v = ceyizGrubu(kategori) || "diger");
+    return v;
+  };
+  const eslesen = [], eksik = { fiyat: 0, stok: 0, url: 0, model: 0, barkod: 0 };
+  for (const s of k.satirlar) {
+    if (g.aktif !== "tumu" && (s[8] === 1) !== (g.aktif === "aktif")) continue;
+    if (g.stok !== "tumu" && g.stok !== (s[9] === null ? "bilinmiyor" : s[9] > 0 ? "stoklu" : "stoksuz")) continue;
+    if (g.grup !== "tumu" && grubu(s[5]) !== g.grup) continue;
+    if (g.ara && !aramaMetni(s[3] + " " + s[2] + " " + s[1] + " " + s[4]).includes(g.ara)) continue;
+    eslesen.push(s);
+    if (fiyatEksik(s)) eksik.fiyat++;
+    if (s[9] === null) eksik.stok++;
+    if (!s[10]) eksik.url++;
+    if (!s[2]) eksik.model++;
+    if (!s[1]) eksik.barkod++;
+  }
+  eslesen.sort((a, b) => a[3].localeCompare(b[3], "tr") || (a[0] < b[0] ? -1 : 1));
+  const cakisan = new Set(k.cakisanBarkodlar || []);
+  return {
+    bagli: true, kaynak: "Sepette365 XML", veriTarihi: k.degisti ?? null, sonKontrol: d.sonKontrol ?? null,
+    bayat: !d.sonKontrol || simdi - d.sonKontrol > SINIR.bayatMs, hata: d.hata ?? null,
+    stokTuru: "kaynak-xml", fizikselMagazaStogu: false, stokEtiketi: STOK_ETIKETI, grupKurali: "oneri-onay-bekliyor",
+    toplam: eslesen.length, katalogToplam: k.satirlar.length, sayfa: g.sayfa, boyut: g.boyut,
+    sayfaSayisi: Math.ceil(eslesen.length / g.boyut), eksik,
+    urunler: eslesen.slice((g.sayfa - 1) * g.boyut, g.sayfa * g.boyut).map((s) => ({
+      ad: s[3], model: s[2] || null, barkod: s[1] || null, barkodCakisiyor: cakisan.has(s[1]),
+      marka: s[4] || null, kategori: s[5] || null, grup: grubu(s[5]),
+      fiyatTL: fiyatEksik(s) ? null : s[6] / 100, stok: s[9], aktif: s[8] === 1,
+      url: s[10] && !gizli.some((p) => s[10].includes(p)) ? s[10] : null,
+    })),
+  };
+}
