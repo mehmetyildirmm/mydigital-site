@@ -1,4 +1,5 @@
 import { mobilBuyboxOku } from "./mobilbuybox.js";
+import { buyboxOzeti } from "./buyboxozet.js";
 import { hbCanliYapilandirildi, hbYapilandirildi } from "./hepsiburada.js";
 import { mobilOzetOku, mobilHbOku } from "./kopru.js";
 import { islemAl, kuyrukOku, ISLEM_TURLERI } from "./islem.js";
@@ -636,7 +637,10 @@ function ekranPazaryeri(){
   let h = '<div class="kart"><h2>Trendyol · canlı</h2>'
     + '<div class="sat"><span>Bağlantı</span>'+rozet(ty.baglanti)+'</div>'
     + '<div class="sat"><span>Ürün / varyant</span><b>'+sayi(ty.urun)+' / '+sayi(ty.varyant)+'</b></div>'
-    + '<div class="sat"><span>Buybox bizde</span><b>'+sayi(ty.buyboxBizde)+'</b></div>'
+    + '<div class="sat"><span>Buybox bizde (ölçülenler içinde)</span><b>'+bbSayi(ty.buyboxBizde,sayi)+'</b></div>'
+    + '<div class="sat"><span>Buybox ölçülen (son 3 saat)</span><b>'+bbSayi(ty.buyboxOlculen,sayi)+' / '+bbSayi(ty.buyboxToplam,sayi)+'</b></div>'
+    + (ty.buyboxToplam != null && ty.buyboxOlculen < ty.buyboxToplam
+        ? '<div class="not">⚠ Kapsam eksik: '+sayi(ty.buyboxToplam - ty.buyboxOlculen)+' ürün okunamadı veya ölçümü 3 saatten eski.</div>' : '')
     + '<div class="sat"><span>Açık iade</span><b>'+sayi(ty.acikIade)+'</b></div>'
     + '<div class="sat"><span>Son kontrol</span><b>'+saat(ty.sonKontrol)+'</b></div>'
     + '</div>';
@@ -1405,7 +1409,7 @@ export async function uygulamaIstegi(istek, env, durumOku) {
         trendyol: {
           baglanti: tyDurum,
           urun: d.urunToplam ?? null, varyant: d.varyantToplam ?? null,
-          buyboxBizde: d.buyboxBizde ?? null,
+          ...buyboxOzeti(d.buyboxHarita, d.buyboxSonDilim?.toplamBarkod),
           acikIade: d.acikIade ?? null,
           sonKontrol
         },

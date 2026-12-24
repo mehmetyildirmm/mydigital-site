@@ -29,6 +29,7 @@ import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
 import { uygulamaIstegi, accessTakimAlani } from "./uygulama.js";
 import { firsatYaz, firsatOku, firsatRet } from "./firsatlar.js";
 import { firsatlariIsle, firsatBildirimiOnayla, firsatListesi, bildirimMetni, bildirimImzasi, katalogSayfasi, buyboxYazmaButcesi } from "./buyboxfirsat.js";
+import { buyboxHaritaGuncelle } from "./buyboxozet.js";
 import { mobilOzetYaz } from "./kopru.js";
 import { kuyrukOku, kuyrukIsle } from "./islem.js";
 import { uretimIstegi, uretimOtoDenetim, uretimBiletUret } from "./uretim.js";
@@ -1138,6 +1139,7 @@ async function isBuybox(env, d) {
   const olcumler=Object.fromEntries(Object.entries(d.buyboxOlcumler||{}).filter(([k])=>Object.hasOwn(bilgi.urun,k)&&!dilim.includes(k)));
   for (const o of sonuc.olcumler) olcumler[o.barkod]=o;
   d.buyboxOlcumler=olcumler;
+  d.buyboxHarita=buyboxHaritaGuncelle(d.buyboxHarita,{satirlar,dilim,katalog:bilgi.urun});
 
   d.buyboxSonDilim = {
     zaman: new Date().toISOString(),
