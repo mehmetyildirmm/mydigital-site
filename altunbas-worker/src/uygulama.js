@@ -1,5 +1,6 @@
 import { mobilBuyboxOku } from "./mobilbuybox.js";
 import { buyboxOzeti } from "./buyboxozet.js";
+import { sepette365Ozeti } from "./sepette365.js";
 import { hbCanliYapilandirildi, hbYapilandirildi } from "./hepsiburada.js";
 import { mobilOzetOku, mobilHbOku } from "./kopru.js";
 import { islemAl, kuyrukOku, ISLEM_TURLERI } from "./islem.js";
@@ -631,6 +632,21 @@ async function bbYukle(sonraki){
   BB_YUKLENIYOR=false;
   if(EKRAN==="pazaryeri") ciz();
 }
+function sepetKarti(s){
+  if(!s) return "";
+  let h = '<div class="kart"><h2>Sepette365 · XML kataloğu</h2>';
+  if(!s.bagli) return h+'<div class="not">Henüz alınmadı'+(s.hata?' · '+kacar(s.hata):'')+'. Bu, “ürün yok” anlamına gelmez.</div></div>';
+  const y = s.sayim || {};
+  if(s.bayat || s.hata) h += '<div class="not">⚠ Eski veri'+(s.hata?' · '+kacar(s.hata):'')+'</div>';
+  h += '<div class="sat"><span>Katalog ürünü</span><b>'+sayi(y.urun)+'</b></div>'
+    + '<div class="sat"><span>Kaynak stoklu (fiyatsız)</span><b>'+sayi(y.kaynakStoklu)+' ('+sayi(y.kaynakStokluFiyatsiz)+')</b></div>'
+    + '<div class="sat"><span>Aktif, stoksuz</span><b>'+sayi(y.aktifStoksuz)+'</b></div>'
+    + '<div class="sat"><span>Stok bilgisi okunamayan</span><b>'+sayi(y.aktifStokBilinmiyor)+'</b></div>'
+    + '<div class="sat"><span>Fiyatı eksik</span><b>'+sayi(y.fiyatsiz)+'</b></div>'
+    + '<div class="sat"><span>Çeyiz seti (ayrı)</span><b>'+sayi(s.ceyiz?.gruplar?.ceyizSetleri?.urun)+'</b></div>'
+    + '<div class="sat"><span>Son kontrol</span><b>'+saat(new Date(s.sonKontrol).toISOString())+'</b></div>';
+  return h+'<div class="not">'+kacar(s.stokEtiketi)+'</div></div>';
+}
 function ekranPazaryeri(){
   const p = VERI.pazaryeri || {};
   const ty = p.trendyol || {}, hbC = p.hepsiburadaCanli || {}, hbS = p.hepsiburadaSit || {};
@@ -657,7 +673,7 @@ function ekranPazaryeri(){
     + '<div class="sat"><span>Servis testi</span><b>'+kacar(hbS.testOzeti || "—")+'</b></div>'
     + '<div class="not">Test ortamıdır. Buradaki veri GERÇEK MAĞAZA VERİSİ DEĞİLDİR '
     + 've canlı rakamlarla karıştırılmaz.</div></div>';
-  return h + ekranBuybox();
+  return h + sepetKarti(p.sepette365) + ekranBuybox();
 }
 
 function ekranSistem(){
@@ -1199,6 +1215,18 @@ export async function uygulamaIstegi(istek, env, durumOku) {
     }
   }
 
+  /* Sepette365 katalog ÖZETİ (yalnız sayımlar, salt okunur). Aynı Access + rol kapısı. */
+  if (yol === "katalog") {
+    const h = {...basliklar, "cache-control":"private, no-store"};
+    if (istek.method !== "GET") return Response.json({hata:"Salt okunur."},{status:405,headers:h});
+    const k = await accessDogrula(istek,env);
+    if (!k.gecerli) return Response.json({hata:"yetkisiz"},{status:k.kod,headers:h});
+    const r = await rolBul(env,k.eposta);
+    if (!yetkisiVar(r.rol,"buybox.oku")) return Response.json({hata:"yetki yok"},{status:403,headers:h});
+    try { return Response.json(await sepette365Ozeti(env),{headers:h}); }
+    catch { return Response.json({hata:"Katalog özeti okunamadı."},{status:503,headers:h}); }
+  }
+
   /* ---- PROFİL UCU: KULLANICININ ROLÜ VE YETKİLERİ ----
      Kimlik Cloudflare Access'ten gelir; rol KV'den okunur. Kodda gömülü
      e-posta yoktur. KAPALI DOĞAR: Access yoksa veya rol tanımlı değilse
@@ -1413,6 +1441,7 @@ export async function uygulamaIstegi(istek, env, durumOku) {
           acikIade: d.acikIade ?? null,
           sonKontrol
         },
+        sepette365: await sepette365Ozeti(env).catch(() => null),
         /* 21.12.2026 — ARTIK OLCULEN DURUM.
            Onceki surum YALNIZCA Secret'larin varligina bakiyordu ve
            "yapilandirildi" yaziyordu; bu, canli baglantinin calistigini

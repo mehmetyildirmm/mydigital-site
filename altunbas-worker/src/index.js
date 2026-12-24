@@ -15,7 +15,7 @@
  *     her adres, yöntem, parametre ve gövde baştan reddedilir (varsayılan: reddet).
  */
 
-import { ARALIKLAR, sirasiGelenler, ONEM, bildirimGonderilsinMi, buyboxDegerlendir } from "./zamanlayici.js";
+import { ARALIKLAR, AGIR, sirasiGelenler, ONEM, bildirimGonderilsinMi, buyboxDegerlendir } from "./zamanlayici.js";
 /* Hepsiburada SIT (test) — TAMAMEN AYRI modül, salt okunur, ayrı beyaz liste.
    Trendyol akışına hiçbir noktada karışmaz. */
 import { medyaListe, medyaBilgi, medyaOku, medyaOzet, medyaButunluk, medyaAnahtarDenetle,
@@ -30,6 +30,7 @@ import { uygulamaIstegi, accessTakimAlani } from "./uygulama.js";
 import { firsatYaz, firsatOku, firsatRet } from "./firsatlar.js";
 import { firsatlariIsle, firsatBildirimiOnayla, firsatListesi, bildirimMetni, bildirimImzasi, katalogSayfasi, buyboxYazmaButcesi } from "./buyboxfirsat.js";
 import { buyboxHaritaGuncelle } from "./buyboxozet.js";
+import { sepette365Adimi, sepette365Ozeti } from "./sepette365.js";
 import { mobilOzetYaz } from "./kopru.js";
 import { kuyrukOku, kuyrukIsle } from "./islem.js";
 import { uretimIstegi, uretimOtoDenetim, uretimBiletUret } from "./uretim.js";
@@ -549,8 +550,9 @@ async function saglik(env) {
     /* DERLEME ISARETI (19.12.2026): hangi surumun YAYINDA oldugunu ikimiz de
        gorelim diye. Dagitim gecikmesi ile kod hatasini birbirine karistirmamak
        icin gerekli. Sir degildir; yalnizca yapilandirma ozetidir. */
+    sepette365: await sepette365Ozeti(env).catch(() => ({ bagli: false, hata: "ozet-okunamadi" })),
     derleme: {
-      isaret: "2026-12-21-buybox-mobil-butce",
+      isaret: "2026-12-24-sepette365",
       accessYapilandirildi: !!(env.ACCESS_AUD && env.ACCESS_TEAM),
       accessTakimAlani: accessTakimAlani(env) || null,
       sahipEpostasiTanimli: !!env.SAHIP_EPOSTA,
@@ -1261,7 +1263,7 @@ async function turCalistir(env) {
   const d = await kvOku(env, "durum", {});
   const son = d.sonCalisma || {};
   const isler = sirasiGelenler(dakika, son);
-  if (!isler.length) return;
+  if (!isler.length) { await sepette365Turu(env, isler); return; }
   const yeni = { ...d };
   const yeniSon = { ...son };
   for (const is of isler) {
@@ -1308,6 +1310,13 @@ async function turCalistir(env) {
   const zorla = simdi.getUTCMinutes() % 20 === 0 || sayilmamis > 0;
   const yazildi = await durumYaz(env, d, yeni, zorla);
   if (!yazildi) yeni.kvGunluk = d.kvGunluk;   /* yazılmadıysa sayaç ilerlemez */
+  /* EN SON: kesilse bile yukarıdaki işlerin kaydı yazılmış olur. */
+  await sepette365Turu(env, isler);
+}
+
+async function sepette365Turu(env, isler) {
+  if (isler.length > 2 || isler.some((is) => AGIR.has(is))) return;
+  try { await sepette365Adimi(env); } catch (_) { /* adres sızmasın; durum sistem_durumu'nda */ }
 }
 
 /* ---------- Satın Alma ve Ürün Portföyü Analizi ----------
