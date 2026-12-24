@@ -214,7 +214,7 @@ export async function sepette365Adimi(env, { getir = fetch, simdi = Date.now() }
       await yaz({ ...d, hata: undefined, sonDeneme: simdi, nesil: simdi, ofset: 0, satirlar: [], yeniIz: izi });
       return { adim: "indirildi" };
     }
-    if (simdi - d.nesil > 3 * 3600e3) throw hata("tur-zaman-asimi");
+    if (simdi - d.nesil > 5 * 3600e3) throw hata("tur-zaman-asimi");
     const h = await kv.getWithMetadata(ANAHTAR.ham, "arrayBuffer");
     if (!h.value || h.metadata?.nesil !== d.nesil) return { adim: "bekle" }; /* KV henüz yayılmadı */
     const tum = new Uint8Array(h.value);
