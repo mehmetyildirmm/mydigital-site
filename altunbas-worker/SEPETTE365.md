@@ -1,6 +1,7 @@
-# Sepette365 katalog işleyici (TASLAK — canlıya bağlı DEĞİL)
+# Sepette365 katalog işleyici
 
-Gerçek XML ile hiç denenmedi. Testlerin tamamı sentetik veriyle. `scheduled` içinden çağrılmaz.
+24.12.2026: mevcut dakikalık zamanlayıcıya bağlandı (ağır iş olmayan dakikalarda, diğer kayıtlardan sonra, tek adım). Testler sentetik; gerçek XML sonucu `sistem_durumu.sepette365` alanından izlenir. Aşağıdaki "bu PR'da YOK" notları önceki taslağa aittir.
+Geri alma: birleştirme commit'ini `git revert -m 1` ile geri al; Secret ve KV verisi silinmez.
 
 ## Varsayımlar (gerçek dosyayla doğrulanacak)
 - Kök `<products>`, her ürün öz niteliksiz `<product>`, alanlar alt etiket.

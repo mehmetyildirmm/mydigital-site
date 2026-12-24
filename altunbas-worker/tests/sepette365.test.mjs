@@ -84,7 +84,7 @@ test("ayni ETag yalniz damga yazar", async () => {
   await tur(env, xml([urun(1)]), T, ek);
   const once = yazim.length;
   assert.equal((await tur(env, xml([urun(1)]), T + 7 * SAAT, ek)).at(-1).adim, "degismedi");
-  assert.equal(yazim.length, once + 1);
+  assert.equal(yazim.length, once + 2); /* indirme öncesi iz + damga */
 });
 
 test("bozuk veya ani kuculen kaynak eski katalogu korur; adres sizmaz; tazelik", async () => {
@@ -156,4 +156,25 @@ test("ceyiz setleri ayri grup; '3 Parça' dislanmaz; fiyatsiz stok satisa hazir 
   assert.deepEqual([k.ceyiz.gruplar.ceyizSetleri.urun, k.ceyiz.gruplar.ceyizSetleri.kaynakStoklu,
     k.ceyiz.gruplar.ceyizSetleri.kaynakStokluFiyatsiz, k.ceyiz.gruplar.buzdolabi.urun], [2, 2, 2, 1]);
   assert.deepEqual([k.sayim.kaynakStoklu, k.sayim.kaynakStokluFiyatsiz, "satista" in k.sayim], [3, 2, false]);
+});
+
+test("indirme yarida kesilirse her dakika yeniden indirilmez; ozet tam katalogu okumaz", async () => {
+  const { env, m } = ortam(); let istek = 0;
+  const kesik = async () => { istek++; throw new Error("kesildi " + ADRES); };
+  await sepette365Adimi(env, { getir: kesik, simdi: T });
+  await sepette365Adimi(env, { getir: kesik, simdi: T + 60000 });
+  assert.equal(istek, 1);
+  await tur(env, xml([urun(1), urun(2, { category: "Çeyiz Setleri" })]), T + 7 * SAAT);
+  m.delete(ANAHTAR.katalog);
+  const o = await sepette365Ozeti(env, T + 8 * SAAT);
+  assert.equal(o.sayim.urun, 2);
+  assert.equal(o.ceyiz.gruplar.ceyizSetleri.urun, 1);
+  assert.doesNotMatch(JSON.stringify(o), /gizli-adres|SIR/);
+});
+
+test("zamanlayici: sepette365 yalniz agir is yokken ve digerlerinin kaydindan SONRA calisir", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /isler\.length > 2 \|\| isler\.some\(\(is\) => AGIR\.has\(is\)\)\) return;/);
+  assert.ok(src.indexOf("await durumYaz(env, d, yeni, zorla)") < src.lastIndexOf("await sepette365Turu(env, isler);"));
 });

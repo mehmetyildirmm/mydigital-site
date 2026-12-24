@@ -1,4 +1,5 @@
-/* Sepette365 katalog işleyici — SALT OKUNUR, TASLAK (henüz zamanlayıcıya bağlı DEĞİL).
+/* Sepette365 katalog işleyici — SALT OKUNUR. Mevcut dakikalık zamanlayıcıya, ağır işlerin
+ * (stok, buybox) olmadığı dakikalarda, onların kayıtları yazıldıktan SONRA eklenir.
  *
  * Tek kaynak: env.SEPETTE365_XML_URL (Secret; tanımlı değilse hiçbir şey yapılmaz).
  * Ücretsiz planda çağrı başına CPU 10 ms olduğu için tam dosya tek seferde
@@ -186,7 +187,7 @@ export async function sepette365Adimi(env, { getir = fetch, simdi = Date.now() }
   if (!env.SEPETTE365_XML_URL || !env.DURUM) return { adim: "kapali" };
   const kv = env.DURUM;
   const d = (await kv.get(ANAHTAR.durum, "json")) || {};
-  const yaz = (v) => kv.put(ANAHTAR.durum, JSON.stringify(v));
+  const yaz = (v) => kv.put(ANAHTAR.durum, JSON.stringify({ ozet: d.ozet, ...v }));
   const basarisiz = async (e) => {
     const kod = e instanceof KatalogHatasi ? e.message : "kaynak-okunamadi";
     await yaz({ sonDeneme: simdi, sonKontrol: d.sonKontrol, hata: kod, kaynakIzi: d.kaynakIzi });
@@ -196,6 +197,8 @@ export async function sepette365Adimi(env, { getir = fetch, simdi = Date.now() }
     if (!d.nesil) {
       if (d.sonDeneme && simdi - d.sonDeneme < SINIR.yenilemeMs) return { adim: "bekle" };
       if (!/^https:\/\//.test(env.SEPETTE365_XML_URL)) throw hata("adres-https-degil");
+      /* İz, ağır işten ÖNCE: CPU sınırında kesilirse her dakika yeniden indirilmez. */
+      await yaz({ sonDeneme: simdi, sonKontrol: d.sonKontrol, kaynakIzi: d.kaynakIzi, hata: "indirme-tamamlanamadi" });
       const r = await getir(env.SEPETTE365_XML_URL, { redirect: "manual", signal: AbortSignal.timeout(20000) });
       if (r.status !== 200) throw hata("http-" + r.status);
       if (Number(r.headers.get("content-length")) > SINIR.azamiBayt) throw hata("cok-buyuk");
@@ -211,7 +214,7 @@ export async function sepette365Adimi(env, { getir = fetch, simdi = Date.now() }
       await yaz({ ...d, hata: undefined, sonDeneme: simdi, nesil: simdi, ofset: 0, satirlar: [], yeniIz: izi });
       return { adim: "indirildi" };
     }
-    if (simdi - d.nesil > 3600e3) throw hata("tur-zaman-asimi");
+    if (simdi - d.nesil > 3 * 3600e3) throw hata("tur-zaman-asimi");
     const h = await kv.getWithMetadata(ANAHTAR.ham, "arrayBuffer");
     if (!h.value || h.metadata?.nesil !== d.nesil) return { adim: "bekle" }; /* KV henüz yayılmadı */
     const tum = new Uint8Array(h.value);
@@ -230,7 +233,8 @@ export async function sepette365Adimi(env, { getir = fetch, simdi = Date.now() }
     const degisti = !onceki || JSON.stringify(onceki.satirlar) !== JSON.stringify(yeni.satirlar)
       || JSON.stringify(onceki.ceyiz) !== JSON.stringify(yeni.ceyiz); /* kural değişirse sayım da yenilenir */
     if (degisti) await kv.put(ANAHTAR.katalog, JSON.stringify({ degisti: simdi, ...yeni }));
-    await yaz({ sonDeneme: d.sonDeneme, sonKontrol: d.sonDeneme, kaynakIzi: d.yeniIz });
+    await yaz({ sonDeneme: d.sonDeneme, sonKontrol: d.sonDeneme, kaynakIzi: d.yeniIz,
+      ozet: { degisti: degisti ? simdi : onceki.degisti, sayim: yeni.sayim, ceyiz: yeni.ceyiz } });
     return { adim: "bitti", degisti, sayim: yeni.sayim };
   } catch (e) {
     return basarisiz(e);
@@ -240,9 +244,12 @@ export async function sepette365Adimi(env, { getir = fetch, simdi = Date.now() }
 /* Yetkili mobil/ofis görünümü için okuma. Kaynağa istek atmaz. */
 export async function sepette365Ozeti(env, simdi = Date.now()) {
   const d = (await env.DURUM.get(ANAHTAR.durum, "json")) || {};
-  const k = await env.DURUM.get(ANAHTAR.katalog, "json");
-  if (!k) return { bagli: false, uyari: "Sepette365 kataloğu henüz alınmadı." };
-  return { bagli: true, kaynak: "Sepette365 XML", sonKontrol: d.sonKontrol ?? null, degisti: k.degisti,
+  /* Tam katalog okunmaz: özet, küçük durum belgesinde tutulur. */
+  const k = d.ozet;
+  const ilerleme = { sonDeneme: d.sonDeneme ?? null, islenen: d.nesil ? d.satirlar.length : null };
+  if (!k) return { bagli: false, uyari: "Sepette365 kataloğu henüz alınmadı.", hata: d.hata ?? null, ...ilerleme,
+    anahtarTanimli: !!env.SEPETTE365_XML_URL };
+  return { bagli: true, ...ilerleme, anahtarTanimli: !!env.SEPETTE365_XML_URL, kaynak: "Sepette365 XML", sonKontrol: d.sonKontrol ?? null, degisti: k.degisti,
     bayat: !d.sonKontrol || simdi - d.sonKontrol > SINIR.bayatMs, hata: d.hata ?? null, sayim: k.sayim, ceyiz: k.ceyiz ?? null,
     stokTuru: "kaynak-xml", fizikselMagazaStogu: false, stokEtiketi: STOK_ETIKETI };
 }
