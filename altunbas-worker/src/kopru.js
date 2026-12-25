@@ -288,6 +288,27 @@ async function ozet(metinVeri) {
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** Yalniz ek paketi gunceller. Personel/gorev verisine ve onun yazilma zamanina
+    DOKUNMAZ; boylece eski ofis verisi taze gibi gorunmez. */
+async function ekYaz(env, y) {
+  const gecen = Date.now() - Date.parse(y.uretilme ?? "");
+  if (!(gecen <= KOPRU_TAZELIK_MS && gecen >= -120000)) return { hata: "uretilme zamani gecersiz veya eski", yazildi: false };
+  let onceki = null;
+  try { onceki = await env.DURUM.get(KOPRU_ANAHTARI, { type: "json" }); } catch { onceki = null; }
+  if (!onceki?.veri) return { hata: "once tam kopru turu gerekli", yazildi: false };
+  const { temiz, red } = await ekDenetle(y.ek);
+  const uyari = red.length ? { ekUyari: "Ek paket reddedildi: " + red.join(", ") } : {};
+  const ek = { ...(onceki.veri.ek ?? {}), ...temiz };
+  if (JSON.stringify(ek) === JSON.stringify(onceki.veri.ek ?? {})) {
+    return { yazildi: false, sebep: "ek degismedi", kabul: Object.keys(temiz), ...uyari };
+  }
+  const veri = { ...onceki.veri, ek };
+  if (new TextEncoder().encode(JSON.stringify(veri)).length > KOPRU_AZAMI_BAYT) return { hata: "yuk cok buyuk", yazildi: false };
+  try { await env.DURUM.put(KOPRU_ANAHTARI, JSON.stringify({ ...onceki, veri })); }
+  catch (e) { return { hata: `KV yazilamadi: ${String(e?.message || e)}`, yazildi: false }; }
+  return { yazildi: true, anahtar: KOPRU_ANAHTARI, kabul: Object.keys(temiz), ...uyari };
+}
+
 /**
  * Köprü yazması. YALNIZCA mobil:ozet anahtarına yazar.
  * Aynı içerik 20 dakika içinde yeniden gönderilirse YAZMAZ — gereksiz KV
@@ -295,6 +316,10 @@ async function ozet(metinVeri) {
  */
 export async function mobilOzetYaz(env, args = {}) {
   if (!env.DURUM) return { hata: "KV baglantisi yok" };
+  const y = args && args.yuk;
+  if (y && typeof y === "object" && y.ek && Object.keys(y).every((k) => k === "uretilme" || k === "ek")) {
+    return ekYaz(env, y);
+  }
   const denetim = kopruYukDenetle(args && args.yuk);
   if (denetim.hata) return { hata: denetim.hata, yazildi: false };
 
