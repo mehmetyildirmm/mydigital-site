@@ -48,6 +48,7 @@ const KOK_ALANLARI = new Set([
   "bugunCalisan", "kendiGoreviOlan", "bilgisayaraBagli",
   "bekleyenGorev", "onayBekleyen", "toplamPersonel",
   "hbBuybox",   /* yalniz Hepsiburada Buybox tur OZETI; hbDenetle alan alan suzer */
+  "ek",         /* mobil BekoBot paketi; ekDenetle suzer */
 ]);
 
 const HB_SAYILAR = ["taranan", "yanitlanan", "kazandik", "yakin", "geride", "listedeYok"];
@@ -98,6 +99,39 @@ function hbDenetle(h) {
     }
   }
   return temiz;
+}
+
+/* EK PAKET: HB komisyon orani, HB satici oturumu, gunluk satis satirlari.
+   Metin bloklari betikle uretilir ve SHA-256 ilk 16 hanesiyle gelir; aktarim
+   sirasinda tek karakter bile bozulursa blok REDDEDILIR ve onceki korunur. */
+export const EK_AZAMI_BAYT = 12 * 1024;
+const EK_BICIM = {
+  oran: /^([0-9A-Za-z_.\-]{1,40}:\d{1,2}(\.\d{1,2})?(;|$))*$/,
+  satis: /^T:(\d{4}-\d\d-\d\d(,\d+(\.\d{1,2})?){14}(;|(?=\|)))*\|H:(\d{4}-\d\d-\d\d(,\d+(\.\d{1,2})?){8}(;|$))*$/,
+};
+const EK_ALANLAR = { oran: ["veri", "ozet", "okunma"], satis: ["veri", "ozet", "tyOkunma", "hbOkunma", "hbBas", "hbBit"],
+  oturum: ["durum", "olcum", "tarayici", "icDurum", "icOlcum"] };
+const tarihMi = (v) => v == null || (typeof v === "string" && v.length <= 32 && Number.isFinite(Date.parse(v)));
+
+export async function ekDenetle(ek) {
+  const temiz = {}, red = [];
+  if (!ek || typeof ek !== "object" || Array.isArray(ek)) return { temiz, red: ["ek"] };
+  for (const [ad, b] of Object.entries(ek)) {
+    const alanlar = EK_ALANLAR[ad];
+    let tamam = !!alanlar && !!b && typeof b === "object" && !Array.isArray(b)
+      && Object.keys(b).every((a) => alanlar.includes(a));
+    if (tamam && ad === "oturum") {
+      tamam = /^[a-z\-]{1,40}$/.test(b.durum ?? "") && !!b.olcum && tarihMi(b.olcum) && tarihMi(b.icOlcum)
+        && [null, undefined, "Chrome", "uygulama içi"].includes(b.tarayici)
+        && [null, undefined, "kapali", "acik"].includes(b.icDurum);
+    } else if (tamam) {
+      tamam = typeof b.veri === "string" && b.veri.length <= EK_AZAMI_BAYT && EK_BICIM[ad].test(b.veri)
+        && (await ozet(b.veri)).slice(0, 16) === b.ozet
+        && ["okunma", "tyOkunma", "hbOkunma", "hbBas", "hbBit"].every((a) => tarihMi(b[a]));
+    }
+    if (tamam) temiz[ad] = b; else red.push(ad);
+  }
+  return { temiz, red };
 }
 
 function metin(v, azami) {
@@ -264,11 +298,23 @@ export async function mobilOzetYaz(env, args = {}) {
   const denetim = kopruYukDenetle(args && args.yuk);
   if (denetim.hata) return { hata: denetim.hata, yazildi: false };
 
+  let onceki = null;
+  try { onceki = await env.DURUM.get(KOPRU_ANAHTARI, { type: "json" }); } catch { onceki = null; }
+
+  /* Gonderilmeyen veya reddedilen ek bloklari onceki kayittan KORUNUR. */
+  const ekSonuc = args.yuk.ek === undefined || args.yuk.ek === null ? { temiz: {}, red: [] } : await ekDenetle(args.yuk.ek);
+  const ek = { ...(onceki?.veri?.ek ?? {}), ...ekSonuc.temiz };
+  if (Object.keys(ek).length) {
+    const ekli = { ...denetim.temiz, ek };
+    const boyut = new TextEncoder().encode(JSON.stringify(ekli)).length;
+    if (boyut <= KOPRU_AZAMI_BAYT) { denetim.temiz = ekli; denetim.bayt = boyut; }
+    else ekSonuc.red.push("boyut");
+  }
+  if (ekSonuc.red.length) denetim.ekUyari = "Ek paket reddedildi: " + ekSonuc.red.join(", ");
+
   const govde = JSON.stringify(denetim.temiz);
   const yeniOzet = await ozet(govde);
 
-  let onceki = null;
-  try { onceki = await env.DURUM.get(KOPRU_ANAHTARI, { type: "json" }); } catch { onceki = null; }
   if (onceki && onceki.ozet === yeniOzet) {
     const gecen = Date.now() - new Date(onceki.yazilma || 0).getTime();
     if (gecen >= 0 && gecen < KOPRU_TEKRAR_MS) {
@@ -276,6 +322,7 @@ export async function mobilOzetYaz(env, args = {}) {
         yazildi: false, sebep: "icerik degismedi, gereksiz KV yazmasi onlendi",
         oncekiYazilma: onceki.yazilma, bayt: denetim.bayt,
         ...(denetim.hbUyari ? { hbUyari: denetim.hbUyari } : {}),
+        ...(denetim.ekUyari ? { ekUyari: denetim.ekUyari } : {}),
       };
     }
   }
@@ -288,6 +335,8 @@ export async function mobilOzetYaz(env, args = {}) {
   return {
     yazildi: true, anahtar: KOPRU_ANAHTARI, bayt: denetim.bayt,
     ...(denetim.hbUyari ? { hbUyari: denetim.hbUyari } : {}),
+    ...(denetim.ekUyari ? { ekUyari: denetim.ekUyari } : {}),
+    ek: Object.keys(denetim.temiz.ek ?? {}),
     personel: denetim.temiz.personel.length, gorev: denetim.temiz.gorevler.length,
     yazilma: kayit.yazilma,
     not: "Yalnizca mobil:ozet anahtarina yazildi. R2'ye, diger KV kayitlarina, "
@@ -306,6 +355,11 @@ export async function mobilHbOku(env) {
   return { ...hb, bayat: !(gecen <= HB_BAYAT_MS), eksik: hb.yanitlanan < hb.aktifKatalog };
 }
 
+/** Mobil BekoBot paketi: yalniz buybox.oku ucundan doner. */
+export async function mobilEkOku(env) {
+  try { return (await env.DURUM.get(KOPRU_ANAHTARI, { type: "json" }))?.veri?.ek ?? {}; } catch { return {}; }
+}
+
 /** Mobil uygulamanın okuduğu hâli. Bayatsa UYARI ile döner. */
 export async function mobilOzetOku(env) {
   if (!env.DURUM) return { yok: true, sebep: "KV baglantisi yok" };
@@ -316,7 +370,7 @@ export async function mobilOzetOku(env) {
   /* Kopru SAATLIK kosar. Bayatlik esigi 95 dakika: ucuncu tur kacirilinca
      uyarir. 19.12'de 4 saat/3 saat ayari iki guncelleme ARASINDA bayat
      gosteriyordu; Mehmet Bey hakli olarak tutarsizligi bildirdi. */
-  const { hbBuybox: _hb, hbGecersiz: _hbg, ...ofisVerisi } = kayit.veri;   /* HB yalniz buybox.oku ucundan doner */
+  const { hbBuybox: _hb, hbGecersiz: _hbg, ek: _ek, ...ofisVerisi } = kayit.veri;   /* HB yalniz buybox.oku ucundan doner */
   return {
     ...ofisVerisi,
     guncellemeZamani: kayit.yazilma,
