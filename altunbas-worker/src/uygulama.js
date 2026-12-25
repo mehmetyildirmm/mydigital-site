@@ -414,7 +414,11 @@ function nokta(s){
 function ekranOzet(){
   const b = VERI.bugun || {}, s = VERI.sistem || {}, o = VERI.ofis || {};
   const bil = Array.isArray(VERI.bildirimler) ? VERI.bildirimler : [];
-  let h = '<div class="kart"><h2>Bugün · '+kacar(b.gun || "-")+'</h2>'
+  /* Sunucudaki özet henüz yenilenmediyse dünün rakamı "Bugün" diye yazılmaz. */
+  const istBugun = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
+  const baslik = b.gun === istBugun ? "Bugün · " + b.gun
+    : b.gun ? "Son kayıt · " + b.gun + " (bugünün verisi değil)" : "Bugünün verisi okunmadı";
+  let h = '<div class="kart"><h2>'+kacar(baslik)+'</h2>'
     + '<div class="buyuk">'+para(b.brutCiro)+'</div>'
     + '<div class="not">Brüt ciro. '+kacar(VERI.kapsam || "")+'</div>'
     + '<div class="sat"><span>Sipariş</span><b>'+sayi(b.siparisAdedi)+'</b></div>'
