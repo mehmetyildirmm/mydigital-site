@@ -27,6 +27,7 @@ import { hbBaglantiTesti, hbSiparisler, hbSiparisDetay, hbListeler, hbListeSku,
   hbCanliPaketler, hbCanliPaketDetay, hbCanliSiparisDetay,
 } from "./hepsiburada.js";
 import { uygulamaIstegi, accessTakimAlani } from "./uygulama.js";
+import { tyMcpYaniti } from "./tyayikla.js";
 import { firsatYaz, firsatOku, firsatRet } from "./firsatlar.js";
 import { firsatlariIsle, firsatBildirimiOnayla, firsatListesi, bildirimMetni, bildirimImzasi, katalogSayfasi, buyboxYazmaButcesi } from "./buyboxfirsat.js";
 import { buyboxHaritaGuncelle } from "./buyboxozet.js";
@@ -2026,10 +2027,10 @@ const ARACLAR = [
 
 async function aracCalistir(env, ad, args = {}) {
   switch (ad) {
-    case "trendyol_siparisler": return siparisler(env, args);
-    case "trendyol_iadeler": return iadeler(env, args);
+    case "trendyol_siparisler": return tyMcpYaniti(siparisler(env, args));
+    case "trendyol_iadeler": return tyMcpYaniti(iadeler(env, args));
     case "trendyol_urunler": return urunler(env, args);
-    case "trendyol_sorular": return sorular(env, args);
+    case "trendyol_sorular": return tyMcpYaniti(sorular(env, args));
     case "buybox_firsatlari": return firsatListesi(env, {...args,olcumler:(await kvOku(env,"durum",{})).buyboxOlcumler});
     case "trendyol_buybox": return buybox(env, args);
     case "buybox_fiyat_hesabi": return buyboxDegerlendir(args);
