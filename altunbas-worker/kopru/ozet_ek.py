@@ -67,8 +67,8 @@ for g in sorted(G):
   x=G[g]; H.append(",".join([g,m(x[0]),m(x[1]),str(x[2]),m(x[3]),str(x[4]),m(x[5]),m(x[6]),str(x[7])]))
 if T or H:
   cik["satis"]=paket("T:"+";".join(T[-62:])+"|H:"+";".join(H[-62:]),tyOkunma=tyOlcum or None,hbOkunma=(hb or {}).get("okunma"),hbBas=(hb or {}).get("bas"),hbBit=(hb or {}).get("bit"))
-# yalniz degisen bloklar: onceki ozetler takip/son-durum-kopru.ekOzet
-onceki=(D.get("takip",{}).get("son-durum-kopru") or {}).get("ekOzet") or {}
+# yalniz degisen bloklar: onceki ozetler takip/son-durum-mobil-ek.ekOzet
+onceki=(D.get("takip",{}).get("son-durum-mobil-ek") or {}).get("ekOzet") or {}
 oz={k:hashlib.sha256(json.dumps(v,sort_keys=True,ensure_ascii=False).encode()).hexdigest()[:16] for k,v in cik.items()}
 gonder={k:v for k,v in cik.items() if onceki.get(k)!=oz[k]}
 print(json.dumps(dict(ek=gonder,ekOzet=oz),ensure_ascii=False,separators=(",",":")))

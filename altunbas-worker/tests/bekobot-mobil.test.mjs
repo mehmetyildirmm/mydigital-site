@@ -77,3 +77,17 @@ test("kopru: ek dogrulanir, bozuk blok oncekini silmez, ofis ucundan donmez", as
   assert.match((await mobilOzetYaz(env, { yuk: yuk({ musteri: { veri: "x" } }) })).ekUyari, /musteri/);
 });
 
+
+test("yalniz ek yazmasi ofis verisini ve zamanini degistirmez", async () => {
+  const env = ortam();
+  const tek = () => ({ uretilme: new Date().toISOString(), ek });
+  assert.match((await mobilOzetYaz(env, { yuk: tek() })).hata, /tam kopru/);
+  await mobilOzetYaz(env, { yuk: yuk() });
+  const once = JSON.parse(env.m.get("mobil:ozet"));
+  assert.equal((await mobilOzetYaz(env, { yuk: tek() })).yazildi, true);
+  const sonra = JSON.parse(env.m.get("mobil:ozet"));
+  assert.equal(sonra.yazilma, once.yazilma);
+  assert.deepEqual(sonra.veri.personel, once.veri.personel);
+  assert.equal(sonra.veri.ek.hb.veri, ek.hb.veri);
+  assert.equal((await mobilOzetYaz(env, { yuk: tek() })).sebep, "ek degismedi");
+});
