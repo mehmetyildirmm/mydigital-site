@@ -1,4 +1,5 @@
 import { mobilBuyboxOku } from "./mobilbuybox.js";
+import { ilanAra } from "./mobililan.js";
 import { buyboxOzeti } from "./buyboxozet.js";
 import { sepette365Ozeti } from "./sepette365.js";
 import { hbCanliYapilandirildi, hbYapilandirildi } from "./hepsiburada.js";
@@ -251,6 +252,11 @@ nav button[aria-selected="true"]{color:var(--mavi)}
 .n-kotu{background:var(--kotu)} .n-notr{background:var(--soluk)}
 .oda{font-size:11px;color:var(--soluk);font-weight:650;text-transform:uppercase;
   letter-spacing:.5px;margin:14px 0 7px}
+#govde,header{overflow-wrap:anywhere}
+.ilanForm{display:flex;flex-direction:column;gap:8px}
+.ilanForm input,.ilanForm button{font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--cizgi);width:100%;box-sizing:border-box}
+.ilanForm button{background:var(--mavi);color:#fff;border-color:var(--mavi)}
+.ilanSatir{border-top:1px solid var(--cizgi);margin-top:10px;padding-top:10px}
 /* GÖREV LİSTESİ */
 .gorev{background:var(--kart);border:1px solid var(--cizgi);border-radius:12px;
   padding:12px;margin-bottom:9px}
@@ -647,10 +653,47 @@ function sepetKarti(s){
     + '<div class="sat"><span>Son kontrol</span><b>'+saat(new Date(s.sonKontrol).toISOString())+'</b></div>';
   return h+'<div class="not">'+kacar(s.stokEtiketi)+'</div></div>';
 }
+let ILAN = {ara:"", fiyat:"", yanit:null, mesaj:""};
+function ilanKarti(){
+  const tl = v => v == null ? "—" : Number(v).toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2}) + " ₺";
+  let h = '<div class="kart"><h2>BekoBot · Trendyol fiyat ve komisyon</h2>'
+    + '<form id="ilanForm" class="ilanForm"><input id="ilanAra" placeholder="Model, stok kodu veya barkod" value="'+kacar(ILAN.ara)+'" autocomplete="off">'
+    + '<input id="ilanFiyat" inputmode="decimal" placeholder="Senaryo fiyatı (isteğe bağlı)" value="'+kacar(ILAN.fiyat)+'">'
+    + '<button type="submit">Hesapla</button></form>';
+  const y = ILAN.yanit;
+  if(ILAN.mesaj) h += '<div class="not">'+kacar(ILAN.mesaj)+'</div>';
+  if(y){
+    const mesajlar = {"kisa-sorgu":"En az 3 karakter yazın.","katalog-yok":"Katalog henüz hazır değil.","bulunamadi":"Satıştaki Trendyol ilanlarında eşleşme yok."};
+    if(mesajlar[y.durum]) h += '<div class="not">'+mesajlar[y.durum]+'</div>';
+    if(y.alanlarEksik) h += '<div class="not">⚠ Stok kodu ve komisyon alanları sonraki tam stok turunda gelecek; şimdilik barkod veya model adıyla arayın.</div>';
+    for(const x of y.satirlar || []){
+      h += '<div class="ilanSatir"><b>'+kacar(x.ad || x.barkod)+'</b><div class="not">Barkod '+kacar(x.barkod)+(x.stokKodu ? ' · Stok kodu '+kacar(x.stokKodu) : '')+'</div>'
+        + '<div class="sat"><span>'+(x.senaryo ? "Senaryo fiyatı" : "İlan fiyatı")+'</span><b>'+tl(x.fiyat)+'</b></div>'
+        + '<div class="sat"><span>Komisyon'+(x.oran ? " %"+String(x.oran).replace(".",",") : "")+'</span><b>'+(x.oran ? tl(x.komisyon) : "oran yok")+'</b></div>'
+        + '<div class="sat"><span>Komisyon sonrası</span><b>'+tl(x.kalan)+'</b></div></div>';
+    }
+    if(y.toplam > (y.satirlar || []).length) h += '<div class="not">'+y.toplam+' eşleşmeden ilk '+y.satirlar.length+' gösteriliyor; kodu daraltın.</div>';
+    if(y.okunma) h += '<div class="not">Katalog okuması: '+saat(y.okunma)+(y.eski ? " · ⚠ ESKİ (12 saatten uzun)" : "")+'. Banka ödemesi değil: kargo, hizmet bedeli, stopaj ve diğer kesintiler yok.</div>';
+  }
+  return h + '<div class="not">Hepsiburada fiyat ve komisyonu mobilde henüz yok; masaüstündeki BekoBot kullanılmalı.</div></div>';
+}
+document.addEventListener("submit", async (e) => {
+  if(e.target.id !== "ilanForm") return;
+  e.preventDefault();
+  ILAN = {ara:$("#ilanAra").value.trim(), fiyat:$("#ilanFiyat").value.trim(), yanit:null, mesaj:"Aranıyor…"};
+  ciz();
+  const fiyat = ILAN.fiyat.replace(/[^0-9.,]/g,"").replace(/\.(?=\d{3}(\D|$))/g,"").replace(",",".");
+  try{
+    const y = await fetch("/uygulama/ilan?ara="+encodeURIComponent(ILAN.ara)+"&fiyat="+encodeURIComponent(fiyat), {credentials:"include", cache:"no-store"});
+    if(!y.ok) throw new Error(y.status === 401 ? "Oturum doğrulanamadı; sayfayı yenileyin." : y.status === 403 ? "Bu rol için yetki yok." : "HTTP " + y.status);
+    ILAN.yanit = await y.json(); ILAN.mesaj = "";
+  }catch(err){ ILAN.mesaj = "Okunamadı: " + err.message; }
+  if(EKRAN === "pazaryeri") ciz();
+});
 function ekranPazaryeri(){
   const p = VERI.pazaryeri || {};
   const ty = p.trendyol || {}, hbC = p.hepsiburadaCanli || {}, hbS = p.hepsiburadaSit || {};
-  let h = '<div class="kart"><h2>Trendyol · canlı</h2>'
+  let h = ilanKarti() + '<div class="kart"><h2>Trendyol · canlı</h2>'
     + '<div class="sat"><span>Bağlantı</span>'+rozet(ty.baglanti)+'</div>'
     + '<div class="sat"><span>Ürün / varyant</span><b>'+sayi(ty.urun)+' / '+sayi(ty.varyant)+'</b></div>'
     + '<div class="sat"><span>Buybox bizde (ölçülenler içinde)</span><b>'+bbSayi(ty.buyboxBizde,sayi)+'</b></div>'
@@ -710,16 +753,14 @@ function ekranSistem(){
       + '<div class="sat"><span>Yetki sayısı</span><b>'+sayi(yet.length)+'</b></div>'
       + (yet.length ? '<div class="not">'+yet.map(kacar).join(' · ')+'</div>' : '')
       + (ekr.length ? '<div class="not">Açabileceğiniz ekranlar: '+ekr.map(kacar).join(' · ')+'</div>' : '')
-      + '<div class="not"><b>Bu sürüm yalnızca okur.</b> Görev verme ve onaylama '
-      + 'bu ekranda HENÜZ UYGULANMADI — bu bir rol kısıtı değildir. '
-      + 'Rolünüz bu işlemleri kapsıyor, eksik olan arayüz ve sunucu tarafı.</div></div>';
+      + '<div class="not">Görev verme ve içerik onayı İşlem sekmesindedir (rol yetkisine bağlı). Uygulama pazaryerine yazmaz; fiyat, stok ve sipariş işlemi yoktur.</div></div>';
   }
   h += '<div class="kart"><h2>Bu sürümde olmayanlar</h2>'
-    + '<div class="not">Aşağıdakiler HENÜZ YAZILMADI. Çalışmayan düğme koymuyorum:'
-    + '<br>· 3D ofis görünümü'
-    + '<br>· Tasarım galerisi, Reels izleme, seslendirme dinleme'
-    + '<br>· Personele görev verme ve onay merkezi'
-    + '<br>Yetkileriniz bunları kapsıyor; eksik olan arayüz ve sunucu tarafı.</div></div>';
+    + '<div class="not">Masaüstü panelde olup mobilde olmayanlar:'
+    + '<br>· Finans ve Raporlar (dönem toplamları, komisyon dökümü)'
+    + '<br>· Hepsiburada satış toplamları, fiyat/komisyon sorgusu ve satıcı oturumu kartı'
+    + '<br>· BekoBot sohbeti ve Sistem Destek (yalnız Trendyol fiyat/komisyon sorgusu var)'
+    + '</div></div>';
   return h;
 }
 
@@ -1225,6 +1266,20 @@ export async function uygulamaIstegi(istek, env, durumOku) {
     if (!yetkisiVar(r.rol,"buybox.oku")) return Response.json({hata:"yetki yok"},{status:403,headers:h});
     try { return Response.json(await sepette365Ozeti(env),{headers:h}); }
     catch { return Response.json({hata:"Katalog özeti okunamadı."},{status:503,headers:h}); }
+  }
+
+  /* Trendyol ilan fiyatı ve komisyonu: yalnız kayıtlı katalog okunur. */
+  if (yol === "ilan") {
+    const h = {...basliklar, "cache-control":"private, no-store"};
+    if (istek.method !== "GET") return Response.json({hata:"Salt okunur."},{status:405,headers:h});
+    const k = await accessDogrula(istek,env);
+    if (!k.gecerli) return Response.json({hata:"yetkisiz"},{status:k.kod,headers:h});
+    const r = await rolBul(env,k.eposta);
+    if (!yetkisiVar(r.rol,"buybox.oku")) return Response.json({hata:"yetki yok"},{status:403,headers:h});
+    const q = new URL(istek.url).searchParams;
+    try {
+      return Response.json(ilanAra(await env.DURUM.get("barkodBilgi","json"), q.get("ara"), {fiyat:q.get("fiyat")}),{headers:h});
+    } catch { return Response.json({hata:"Katalog okunamadı."},{status:503,headers:h}); }
   }
 
   /* ---- PROFİL UCU: KULLANICININ ROLÜ VE YETKİLERİ ----
