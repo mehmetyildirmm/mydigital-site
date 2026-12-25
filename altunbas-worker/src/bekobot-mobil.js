@@ -87,16 +87,46 @@ export function satisRaporu(ek, bas, bit, ad, simdi) {
     satirlar.push("Trendyol: " + tl(t.brut) + " brüt · indirim sonrası " + tl(t.tutar) + " · " + t.siparis + " sipariş, " + t.adet + " adet");
     satirlar.push("Trendyol hariç tutulan: iptal " + t.iptal + ", iade " + t.iade + ", tedarik edilemedi " + t.tedarik);
     satirlar.push("Trendyol komisyon (hesaplanan): " + tl(t.komisyon) + (t.komisyonYok ? " · " + t.komisyonYok + " siparişte oran yok, toplama girmedi" : ""));
+    if (!t.komisyonYok) satirlar.push("Trendyol komisyon düşülmüş brüt katkı: " + tl(t.tutar - t.komisyon));
+    else satirlar.push("Trendyol brüt katkı hesaplanmadı (eksik komisyon oranı).");
     if (t.okunan < t.gunSayisi) satirlar.push("⚠ Trendyol KISMİ: " + t.okunan + "/" + t.gunSayisi + " gün tam; toplam değildir.");
   }
   if (h.yok) satirlar.push("Hepsiburada: veri yok (0 satış demek değildir).");
   else {
     satirlar.push("Hepsiburada: " + tl(h.brut) + " brüt · indirim sonrası " + tl(h.tutar) + " · " + h.siparis + " sipariş, " + h.adet + " adet");
     satirlar.push("Hepsiburada komisyon (API): " + tl(h.komisyon) + (h.komisyonYok ? " · " + h.komisyonYok + " siparişte yok" : "") + (h.talep ? " · dahil, iade/talep açılmış " + h.talep + " (" + tl(h.talepTutar) + ")" : ""));
+    if (!h.komisyonYok) satirlar.push("Hepsiburada komisyon düşülmüş brüt katkı: " + tl(h.tutar - h.komisyon) + " (komisyon KDV'si düşülmedi)");
+    else satirlar.push("Hepsiburada brüt katkı hesaplanmadı (eksik komisyon).");
     satirlar.push("⚠ Hepsiburada KISMİ: iptaller kaynakta yok" + (h.tam ? "." : "; yalnız " + gunYaz(h.a) + "–" + gunYaz(h.z) + " okundu."));
   }
   satirlar.push("Net kâr değildir: alış maliyeti, kargo ve diğer kesintiler yoktur.");
   return { baslik, satirlar, kaynaklar: [kaynak("Trendyol gün arşivi", ek.satis.tyOkunma, 24, simdi), kaynak("Hepsiburada sipariş arşivi", ek.satis.hbOkunma, 24, simdi)] };
+}
+
+/* Gun dokumu: veri olmayan gun null (0 satis degil). */
+export function gunDokumu(ek, bas, bit, bugun) {
+  const s = satisSatirlari(ek), ty = new Map(s.T.map((x) => [x.gun, x.a])), hb = new Map(s.H.map((x) => [x.gun, x.a]));
+  const k = ek?.satis, sonuc = [];
+  for (let g = bit; g >= bas; g = gunEkle(g, -1)) {
+    const t = ty.get(g), okundu = k?.hbBas && g >= k.hbBas && g <= k.hbBit;
+    sonuc.push({ gun: gunYaz(g), ty: t ? tl(t[0]) + (t[12] === 1 && (g >= bugun || t[13] === 1) ? "" : " (gün kapanmadı)") : null, hb: okundu ? tl(hb.get(g)?.[0] ?? 0) : null });
+  }
+  return sonuc;
+}
+
+export const SATIS_AZAMI_GUN = 92;
+/* /uygulama/satis parametreleri: donem adi ya da bas+bit (YYYY-AA-GG). */
+export function satisIstegi(ek, q, simdi = Date.now()) {
+  const d = donemler(bugunIst(simdi)), ad = q.get("donem") ?? "";
+  let secim = Object.hasOwn(d, ad) ? d[ad] : null;
+  if (!secim) {
+    const bas = q.get("bas") ?? "", bit = q.get("bit") ?? "";
+    const gecerli = (x) => /^\d{4}-\d\d-\d\d$/.test(x) && !Number.isNaN(Date.parse(x)) && new Date(x + "T00:00:00Z").toISOString().startsWith(x);
+    if (!gecerli(bas) || !gecerli(bit) || bas > bit || bit > bugunIst(simdi)) return { hata: "Geçerli bir tarih aralığı seçin." };
+    if (gunEkle(bas, SATIS_AZAMI_GUN - 1) < bit) return { hata: "En fazla " + SATIS_AZAMI_GUN + " gün seçilebilir." };
+    secim = ["Seçilen dönem", bas, bit];
+  }
+  return { ...satisRaporu(ek, secim[1], secim[2], secim[0], simdi), gunler: ek?.satis ? gunDokumu(ek, secim[1], secim[2], bugunIst(simdi)) : [] };
 }
 
 /* Masaustu hbOturum() ile ayni kural: 90 dakikadan eski olcum "acik" sayilmaz. */

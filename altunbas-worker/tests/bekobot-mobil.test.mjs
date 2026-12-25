@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { bekobotCevapla, oturumKarti, tyDonem, hbDonem, donemler } from "../src/bekobot-mobil.js";
+import { bekobotCevapla, oturumKarti, tyDonem, hbDonem, donemler, satisIstegi } from "../src/bekobot-mobil.js";
 import { mobilOzetYaz, mobilOzetOku, mobilEkOku } from "../src/kopru.js";
 
 const simdi = Date.parse("2026-12-25T21:00:00Z");           /* 26.12 00:00 Istanbul */
@@ -90,4 +90,14 @@ test("yalniz ek yazmasi ofis verisini ve zamanini degistirmez", async () => {
   assert.deepEqual(sonra.veri.personel, once.veri.personel);
   assert.equal(sonra.veri.ek.hb.veri, ek.hb.veri);
   assert.equal((await mobilOzetYaz(env, { yuk: tek() })).sebep, "ek degismedi");
+});
+
+test("satis istegi: donem, ozel tarih, sinirlar ve veri yok", () => {
+  const q = (s) => satisIstegi(veri.ek, new URLSearchParams(s), simdi);
+  assert.ok(q("donem=ay").gunler.length >= 1);
+  assert.match(q("donem=ay").satirlar.join("\n"), /Net kâr değildir/);
+  for (const k of ["", "bas=2026-02-30&bit=2026-03-01", "bas=2026-12-25&bit=2026-12-01", "bas=2026-01-01&bit=2026-12-01", "donem=__proto__"]) assert.ok(q(k).hata, k);
+  const eski = q("bas=2026-10-01&bit=2026-10-02");
+  assert.equal(eski.gunler[0].ty, null);
+  assert.equal(eski.gunler[0].hb, null);
 });
