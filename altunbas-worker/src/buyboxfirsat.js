@@ -293,22 +293,27 @@ export function katalogSayfasi(taslak, {sayfa, toplamSayfa, toplamUrun, urunSayi
       !Number.isInteger(toplamUrun) || toplamUrun < 0 ||
       sayfa >= toplamSayfa || surum !== "v2") return {taslak:null, bilgi:null};
   if (sayfa === 0) taslak = {sonraki:0, toplamSayfa, toplamUrun, okunan:0,
-    baslangic:new Date(simdi).toISOString(), urun:{}, eksikBarkod:0};
+    baslangic:new Date(simdi).toISOString(), urun:{}, diger:{}, eksikBarkod:0};
   if (!taslak || taslak.sonraki !== sayfa || taslak.toplamSayfa !== toplamSayfa ||
       taslak.toplamUrun !== toplamUrun) return {taslak:null,bilgi:null};
   const urun = {...taslak.urun};
+  /* Satışta olmayanlar yalnız ürün araması içindir; Buybox sayımları "urun"dan yapılır. */
+  const diger = {...taslak.diger};
   let eksikBarkod = taslak.eksikBarkod;
   for (const x of satirlar) {
-    if (!x.satista) continue;
+    if (!x.satista) {
+      if (x.barkod) diger[x.barkod] = {ad:x.ad || null, model:x.model ?? null, stokKodu:x.stokKodu ?? null};
+      continue;
+    }
     if (!x.barkod) { eksikBarkod++; continue; }
     urun[x.barkod] = {ad:x.ad || null, fiyat:Number(x.fiyat) > 0 ? Number(x.fiyat) : null,
       stok:x.stok ?? null, fiyatZamani:new Date(simdi).toISOString(),
       model:x.model ?? null, stokKodu:x.stokKodu ?? null, komisyon:Number(x.komisyon) > 0 ? Number(x.komisyon) : null};
   }
-  const yeni={...taslak, urun, eksikBarkod, okunan:taslak.okunan+urunSayisi, sonraki:sayfa+1};
+  const yeni={...taslak, urun, diger, eksikBarkod, okunan:taslak.okunan+urunSayisi, sonraki:sayfa+1};
   if (yeni.sonraki < toplamSayfa) return {taslak:yeni,bilgi:null};
   return {taslak:null, bilgi: yeni.okunan === toplamUrun ? {
     surum:2, zaman:new Date(simdi).toISOString(), baslangic:yeni.baslangic,
-    kapsamTam:eksikBarkod === 0, toplamSayfa, toplamUrun, eksikBarkod, urun
+    kapsamTam:eksikBarkod === 0, toplamSayfa, toplamUrun, eksikBarkod, urun, diger
   } : null};
 }

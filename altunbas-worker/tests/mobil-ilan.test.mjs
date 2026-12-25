@@ -51,3 +51,12 @@ test('uç: kimliksiz istek veri vermez, POST reddedilir', async () => {
   assert.equal(post.status, 405);
   assert.equal(okuma, 0);
 });
+test('satışta olmayan ürün de bulunur, fiyat uydurulmaz; doğal soru ve öneri', () => {
+  const k = katalog([satir('8690000000011', '960310 G NO FROST BUZDOLABI', { model: '960310 G' }), satir('8690000000012', '950000 X Kapalı Model', { satista: false })]);
+  assert.equal(ilanAra(k, '960310 g', { simdi }).satirlar[0].barkod, '8690000000011');
+  assert.equal(ilanAra(k, '960310 G komisyon ve sonrası hesabımıza yatacak para', { simdi }).satirlar.length, 1);
+  const x = ilanAra(k, '950000x', { simdi }).satirlar[0];
+  assert.deepEqual([x.satista, x.fiyat, x.kalan], [false, null, null]);
+  assert.ok(ilanAra(k, '960311 g', { simdi }).oneriler.length);
+  assert.equal(Object.keys(k.urun).length, 1);
+});

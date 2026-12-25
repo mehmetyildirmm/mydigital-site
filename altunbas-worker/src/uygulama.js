@@ -657,23 +657,25 @@ let ILAN = {ara:"", fiyat:"", yanit:null, mesaj:""};
 function ilanKarti(){
   const tl = v => v == null ? "—" : Number(v).toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2}) + " ₺";
   let h = '<div class="kart"><h2>BekoBot · Trendyol fiyat ve komisyon</h2>'
-    + '<form id="ilanForm" class="ilanForm"><input id="ilanAra" placeholder="Model, stok kodu veya barkod" value="'+kacar(ILAN.ara)+'" autocomplete="off">'
+    + '<form id="ilanForm" class="ilanForm"><input id="ilanAra" placeholder="Model, stok kodu, barkod ya da soru" value="'+kacar(ILAN.ara)+'" autocomplete="off">'
     + '<input id="ilanFiyat" inputmode="decimal" placeholder="Senaryo fiyatı (isteğe bağlı)" value="'+kacar(ILAN.fiyat)+'">'
     + '<button type="submit">Hesapla</button></form>';
   const y = ILAN.yanit;
   if(ILAN.mesaj) h += '<div class="not">'+kacar(ILAN.mesaj)+'</div>';
   if(y){
-    const mesajlar = {"kisa-sorgu":"En az 3 karakter yazın.","katalog-yok":"Katalog henüz hazır değil.","bulunamadi":"Satıştaki Trendyol ilanlarında eşleşme yok."};
+    const mesajlar = {"kisa-sorgu":"En az 3 karakter yazın.","katalog-yok":"Katalog henüz hazır değil.","bulunamadi":"Trendyol kataloğunda eşleşme yok ("+y.taranan+" kayıt tarandı). Model, stok kodu veya barkod yazın."};
     if(mesajlar[y.durum]) h += '<div class="not">'+mesajlar[y.durum]+'</div>';
+    if((y.oneriler || []).length) h += '<div class="not">Yakın kayıtlar (aradığınız olmayabilir): '+y.oneriler.map(r => kacar((r.ad || "")+" · "+r.kod)).join("<br>")+'</div>';
     if(y.alanlarEksik) h += '<div class="not">⚠ Stok kodu ve komisyon alanları sonraki tam stok turunda gelecek; şimdilik barkod veya model adıyla arayın.</div>';
     for(const x of y.satirlar || []){
       h += '<div class="ilanSatir"><b>'+kacar(x.ad || x.barkod)+'</b><div class="not">Barkod '+kacar(x.barkod)+(x.stokKodu ? ' · Stok kodu '+kacar(x.stokKodu) : '')+'</div>'
+        + (x.satista ? '' : '<div class="not">Satışta aktif ilan yok.</div>')
         + '<div class="sat"><span>'+(x.senaryo ? "Senaryo fiyatı" : "İlan fiyatı")+'</span><b>'+tl(x.fiyat)+'</b></div>'
         + '<div class="sat"><span>Komisyon'+(x.oran ? " %"+String(x.oran).replace(".",",") : "")+'</span><b>'+(x.oran ? tl(x.komisyon) : "oran yok")+'</b></div>'
         + '<div class="sat"><span>Komisyon sonrası</span><b>'+tl(x.kalan)+'</b></div></div>';
     }
     if(y.toplam > (y.satirlar || []).length) h += '<div class="not">'+y.toplam+' eşleşmeden ilk '+y.satirlar.length+' gösteriliyor; kodu daraltın.</div>';
-    if(y.okunma) h += '<div class="not">Katalog okuması: '+saat(y.okunma)+(y.eski ? " · ⚠ ESKİ (12 saatten uzun)" : "")+'. Banka ödemesi değil: kargo, hizmet bedeli, stopaj ve diğer kesintiler yok.</div>';
+    if(y.okunma) h += '<div class="not">Katalog okuması: '+saat(y.okunma)+(y.eski ? " · ⚠ ESKİ (12 saatten uzun)" : "")+'. Komisyon sonrası tutar net hakediş değildir: kargo, hizmet bedeli, stopaj, kampanya katkısı ve diğer kesintiler veride yok.</div>';
   }
   return h + '<div class="not">Hepsiburada fiyat ve komisyonu mobilde henüz yok; masaüstündeki BekoBot kullanılmalı.</div></div>';
 }
