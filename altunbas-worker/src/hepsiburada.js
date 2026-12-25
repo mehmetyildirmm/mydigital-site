@@ -960,6 +960,21 @@ export async function hbCanliSiparisDetay(env, args = {}) {
   };
 }
 
+/** Tek stok kodunun canli ilan fiyati. Suzgec uygulanmadiysa "yok" DENMEZ. */
+export async function hbIlanOku(env, merchantSku) {
+  const limit = 10;
+  const r = await hbCanliListeler(env, { merchantSku, limit });
+  const liste = r?.veri?.listings;
+  if (r?.hata || !Array.isArray(liste)) return { hata: "okunamadi" };
+  const okunma = new Date().toISOString();
+  const bizim = liste.filter((x) => String(x.merchantSku).toUpperCase() === String(merchantSku).toUpperCase());
+  if (!bizim.length) return liste.length >= limit ? { hata: "suzgec-uygulanmadi" } : { yok: true, okunma };
+  const x = bizim.find((y) => y.isSalable) ?? bizim[0];
+  const k = (x.pricings ?? []).at(-1);
+  return { okunma, satista: !!x.isSalable, fiyat: Number(x.price) || 0,
+    kampanya: Number(k?.finalPrice) || null, kampanyaBit: k?.endDate ? String(k.endDate).slice(0, 10) : null };
+}
+
 /** Canli listeleme kayitlari: urun ve stok takibi (salt okunur). */
 export async function hbCanliListeler(env, args = {}) {
   const mid = env.HB_LIVE_MERCHANT;
@@ -968,7 +983,9 @@ export async function hbCanliListeler(env, args = {}) {
   }
   const limit = hbSayi(args.limit, 50, 200);
   const offset = hbSayi(args.offset, 0, 100000);
-  const url = `${HB_CANLI_LISTING}/listings/merchantid/${mid}?offset=${offset}&limit=${limit}`;
+  const sku = /^[0-9A-Za-z_.-]{1,40}$/.test(String(args.merchantSku ?? "")) ? String(args.merchantSku) : null;
+  const url = `${HB_CANLI_LISTING}/listings/merchantid/${mid}?offset=${offset}&limit=${limit}`
+    + (sku ? `&merchantSkuList=${encodeURIComponent(sku)}` : "");
   let r;
   try {
     r = await hbCanliGet(env, url);

@@ -2,12 +2,21 @@ import { mobilBuyboxOku } from "./mobilbuybox.js";
 import { ilanAra } from "./mobililan.js";
 import { buyboxOzeti } from "./buyboxozet.js";
 import { sepette365Ozeti } from "./sepette365.js";
-import { hbCanliYapilandirildi, hbYapilandirildi } from "./hepsiburada.js";
-import { mobilOzetOku, mobilHbOku } from "./kopru.js";
+import { hbCanliYapilandirildi, hbYapilandirildi, hbIlanOku } from "./hepsiburada.js";
+import { mobilOzetOku, mobilHbOku, mobilEkOku } from "./kopru.js";
+import { bekobotCevapla, oturumKarti } from "./bekobot-mobil.js";
 import { islemAl, kuyrukOku, ISLEM_TURLERI } from "./islem.js";
 import { ofis3dYaniti } from "./ofis3d.js";
 import { rolBul, kullaniciProfili, yetkisiVar } from "./roller.js";
 import { medyaListe, medyaTip } from "./medya.js";
+
+/* BekoBot Sistem Destek icin kayitli yoklama ozeti (aga cikmaz). */
+function bbDurum(d = {}) {
+  const hata = d.hatalar?.aktif?.length ?? 0;
+  return { aktifHata: hata,
+    trendyol: { baglanti: hata ? "aktif hata var" : d.sonKontrol ? "yoklandı" : "kontrol yok", sonKontrol: d.sonKontrol ?? null },
+    hepsiburadaCanli: { baglanti: d.hbCanliDurum ?? "bilinmiyor", sonKontrol: d.hbCanliSonKontrol ?? null } };
+}
 /**
  * ALTUNBAŞ AI OFFICE — MOBİL UYGULAMA UCU (PWA)
  *
@@ -253,6 +262,11 @@ nav button[aria-selected="true"]{color:var(--mavi)}
 .oda{font-size:11px;color:var(--soluk);font-weight:650;text-transform:uppercase;
   letter-spacing:.5px;margin:14px 0 7px}
 #govde,header{overflow-wrap:anywhere}
+#bbAc{position:fixed;right:12px;bottom:calc(72px + env(safe-area-inset-bottom));z-index:31;border:0;border-radius:999px;padding:11px 16px;font:inherit;font-size:14px;background:var(--mavi);color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+#govde{padding-bottom:140px}
+.bbSoru{margin:10px 0 6px auto;max-width:85%;width:fit-content;padding:8px 12px;border-radius:12px;background:var(--mavi);color:#fff}
+.bbCevap{padding:10px 12px;border:1px solid var(--cizgi);border-radius:12px;display:flex;flex-direction:column;gap:4px}
+.bbSec{display:block;width:100%;text-align:left;margin:4px 0;padding:10px 12px;font:inherit;font-size:14px;border-radius:10px;border:1px solid var(--cizgi);background:none;color:inherit}
 .ilanForm{display:flex;flex-direction:column;gap:8px}
 .ilanForm input,.ilanForm button{font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--cizgi);width:100%;box-sizing:border-box}
 .ilanForm button{background:var(--mavi);color:#fff;border-color:var(--mavi)}
@@ -332,6 +346,7 @@ button.birincil:disabled{opacity:.55}
   <div class="alt" id="kim">kimlik doğrulanıyor…</div>
 </header>
 <main id="govde"><div class="yukleniyor">Veri alınıyor…</div></main>
+<button type="button" id="bbAc" aria-label="BekoBot">🤖 BekoBot</button>
 <nav id="menu" role="tablist">
   <button role="tab" data-ekran="ozet" aria-selected="false"><span class="ikon">📊</span>Özet</button>
   <button role="tab" data-ekran="ofis" aria-selected="true"><span class="ikon">🏢</span>Ofis</button>
@@ -653,49 +668,65 @@ function sepetKarti(s){
     + '<div class="sat"><span>Son kontrol</span><b>'+saat(new Date(s.sonKontrol).toISOString())+'</b></div>';
   return h+'<div class="not">'+kacar(s.stokEtiketi)+'</div></div>';
 }
-let ILAN = {ara:"", fiyat:"", yanit:null, mesaj:""};
-function ilanKarti(){
-  const tl = v => v == null ? "—" : Number(v).toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2}) + " ₺";
-  let h = '<div class="kart"><h2>BekoBot · Trendyol fiyat ve komisyon</h2>'
-    + '<form id="ilanForm" class="ilanForm"><input id="ilanAra" placeholder="Model, stok kodu, barkod ya da soru" value="'+kacar(ILAN.ara)+'" autocomplete="off">'
-    + '<input id="ilanFiyat" inputmode="decimal" placeholder="Senaryo fiyatı (isteğe bağlı)" value="'+kacar(ILAN.fiyat)+'">'
-    + '<button type="submit">Hesapla</button></form>';
-  const y = ILAN.yanit;
-  if(ILAN.mesaj) h += '<div class="not">'+kacar(ILAN.mesaj)+'</div>';
-  if(y){
-    const mesajlar = {"kisa-sorgu":"En az 3 karakter yazın.","katalog-yok":"Katalog henüz hazır değil.","bulunamadi":"Trendyol kataloğunda eşleşme yok ("+y.taranan+" kayıt tarandı). Model, stok kodu veya barkod yazın."};
-    if(mesajlar[y.durum]) h += '<div class="not">'+mesajlar[y.durum]+'</div>';
-    if((y.oneriler || []).length) h += '<div class="not">Yakın kayıtlar (aradığınız olmayabilir): '+y.oneriler.map(r => kacar((r.ad || "")+" · "+r.kod)).join("<br>")+'</div>';
-    if(y.alanlarEksik) h += '<div class="not">⚠ Stok kodu ve komisyon alanları sonraki tam stok turunda gelecek; şimdilik barkod veya model adıyla arayın.</div>';
-    for(const x of y.satirlar || []){
-      h += '<div class="ilanSatir"><b>'+kacar(x.ad || x.barkod)+'</b><div class="not">Barkod '+kacar(x.barkod)+(x.stokKodu ? ' · Stok kodu '+kacar(x.stokKodu) : '')+'</div>'
-        + (x.satista ? '' : '<div class="not">Satışta aktif ilan yok.</div>')
-        + '<div class="sat"><span>'+(x.senaryo ? "Senaryo fiyatı" : "İlan fiyatı")+'</span><b>'+tl(x.fiyat)+'</b></div>'
-        + '<div class="sat"><span>Komisyon'+(x.oran ? " %"+String(x.oran).replace(".",",") : "")+'</span><b>'+(x.oran ? tl(x.komisyon) : "oran yok")+'</b></div>'
-        + '<div class="sat"><span>Komisyon sonrası</span><b>'+tl(x.kalan)+'</b></div></div>';
-    }
-    if(y.toplam > (y.satirlar || []).length) h += '<div class="not">'+y.toplam+' eşleşmeden ilk '+y.satirlar.length+' gösteriliyor; kodu daraltın.</div>';
-    if(y.okunma) h += '<div class="not">Katalog okuması: '+saat(y.okunma)+(y.eski ? " · ⚠ ESKİ (12 saatten uzun)" : "")+'. Komisyon sonrası tutar net hakediş değildir: kargo, hizmet bedeli, stopaj, kampanya katkısı ve diğer kesintiler veride yok.</div>';
-  }
-  return h + '<div class="not">Hepsiburada fiyat ve komisyonu mobilde henüz yok; masaüstündeki BekoBot kullanılmalı.</div></div>';
+let SOHBET = {gecmis:[], oturum:null, bekliyor:false, okundu:false};
+function oturumKutusu(){
+  const o = SOHBET.oturum;
+  let h = '<div class="kart"><h2>Hepsiburada satıcı oturumu</h2>';
+  if(!o) return h + '<div class="not">'+(SOHBET.okundu ? "Okunamadı." : "Okunuyor…")+'</div></div>';
+  h += '<div class="sat"><span>Durum</span><b>'+kacar(o.deger)+'</b></div>';
+  return h + (o.satirlar || []).map(x => '<div class="not">'+kacar(x)+'</div>').join("") + '</div>';
 }
-document.addEventListener("submit", async (e) => {
-  if(e.target.id !== "ilanForm") return;
+function bbBalon(g){
+  let h = '<div class="bbSoru">'+kacar(g.soru)+'</div><div class="bbCevap">';
+  if(g.hata) return h + kacar(g.hata) + '</div>';
+  const y = g.yanit;
+  if(!y) return h + 'Bakıyorum…</div>';
+  h += '<b>'+kacar(y.baslik)+'</b>' + (y.satirlar || []).map(x => '<div>'+kacar(x)+'</div>').join("");
+  h += (y.secenekler || []).map(x => '<button type="button" class="bbSec" data-bb-soru="'+kacar(x.soru)+'">'+kacar(x.ad)+'</button>').join("");
+  h += (y.kaynaklar || []).map(k => '<div class="not">'+(k.eski ? "⚠ ESKİ · " : "")+kacar(k.ad)+': '+kacar(k.zaman)+'</div>').join("");
+  return h + '</div>';
+}
+function ekranBekobot(){
+  return '<div class="kart"><h2>BekoBot</h2>'
+    + '<div class="not">Salt okunur. Fiyat ve komisyon, satış, sistem destek ve onay sayıları. Sohbet bu cihaza kaydedilmez.</div>'
+    + (SOHBET.gecmis.length ? SOHBET.gecmis.map(bbBalon).join("")
+       : ['960310 g komisyon sonrası','bu ay satış','sistem destek','bekleyen onay kaç'].map(x => '<button type="button" class="bbSec" data-bb-soru="'+x+'">'+x+'</button>').join(""))
+    + '<form id="bbForm" class="ilanForm"><input id="bbGiris" maxlength="200" placeholder="Model, stok kodu ya da soru" autocomplete="off">'
+    + '<button type="submit">Sor</button></form></div>' + oturumKutusu();
+}
+async function bbIstek(soru){
+  const y = await fetch("/uygulama/bekobot" + (soru ? "?soru=" + encodeURIComponent(soru) : ""), {credentials:"include", cache:"no-store"});
+  if(!y.ok) throw new Error(y.status === 401 ? "Oturum doğrulanamadı; sayfayı yenileyin." : y.status === 403 ? "Bu rol için yetki yok." : "HTTP " + y.status);
+  return y.json();
+}
+async function bbOturumYukle(){
+  try{ SOHBET.oturum = (await bbIstek("")).oturum; }catch(err){ SOHBET.oturum = null; }
+  SOHBET.okundu = true;
+  if(EKRAN === "bekobot") ciz();
+}
+async function bbSor(soru){
+  if(SOHBET.bekliyor || !soru) return;
+  const g = {soru, yanit:null, hata:""};
+  SOHBET.gecmis = SOHBET.gecmis.concat(g).slice(-8); SOHBET.bekliyor = true; ciz();
+  try{ const v = await bbIstek(soru); g.yanit = v; SOHBET.oturum = v.oturum; SOHBET.okundu = true; }
+  catch(err){ g.hata = "Okunamadı: " + err.message; }
+  SOHBET.bekliyor = false;
+  if(EKRAN === "bekobot"){ ciz(); $("#bbForm").scrollIntoView({block:"end"}); }
+}
+document.addEventListener("submit", (e) => {
+  if(e.target.id !== "bbForm") return;
   e.preventDefault();
-  ILAN = {ara:$("#ilanAra").value.trim(), fiyat:$("#ilanFiyat").value.trim(), yanit:null, mesaj:"Aranıyor…"};
-  ciz();
-  const fiyat = ILAN.fiyat.replace(/[^0-9.,]/g,"").replace(/\.(?=\d{3}(\D|$))/g,"").replace(",",".");
-  try{
-    const y = await fetch("/uygulama/ilan?ara="+encodeURIComponent(ILAN.ara)+"&fiyat="+encodeURIComponent(fiyat), {credentials:"include", cache:"no-store"});
-    if(!y.ok) throw new Error(y.status === 401 ? "Oturum doğrulanamadı; sayfayı yenileyin." : y.status === 403 ? "Bu rol için yetki yok." : "HTTP " + y.status);
-    ILAN.yanit = await y.json(); ILAN.mesaj = "";
-  }catch(err){ ILAN.mesaj = "Okunamadı: " + err.message; }
-  if(EKRAN === "pazaryeri") ciz();
+  bbSor($("#bbGiris").value.trim());
+});
+document.addEventListener("click", (e) => {
+  const sec = e.target.closest("[data-bb-soru]");
+  if(sec){ bbSor(sec.dataset.bbSoru); return; }
+  if(e.target.closest("#bbAc")){ EKRAN = "bekobot"; ciz(); window.scrollTo(0,0); bbOturumYukle(); }
 });
 function ekranPazaryeri(){
   const p = VERI.pazaryeri || {};
   const ty = p.trendyol || {}, hbC = p.hepsiburadaCanli || {}, hbS = p.hepsiburadaSit || {};
-  let h = ilanKarti() + '<div class="kart"><h2>Trendyol · canlı</h2>'
+  let h = '<div class="kart"><h2>Trendyol · canlı</h2>'
     + '<div class="sat"><span>Bağlantı</span>'+rozet(ty.baglanti)+'</div>'
     + '<div class="sat"><span>Ürün / varyant</span><b>'+sayi(ty.urun)+' / '+sayi(ty.varyant)+'</b></div>'
     + '<div class="sat"><span>Buybox bizde (ölçülenler içinde)</span><b>'+bbSayi(ty.buyboxBizde,sayi)+'</b></div>'
@@ -759,9 +790,9 @@ function ekranSistem(){
   }
   h += '<div class="kart"><h2>Bu sürümde olmayanlar</h2>'
     + '<div class="not">Masaüstü panelde olup mobilde olmayanlar:'
-    + '<br>· Finans ve Raporlar (dönem toplamları, komisyon dökümü)'
-    + '<br>· Hepsiburada satış toplamları, fiyat/komisyon sorgusu ve satıcı oturumu kartı'
-    + '<br>· BekoBot sohbeti ve Sistem Destek (yalnız Trendyol fiyat/komisyon sorgusu var)'
+    + '<br>· Finans ve Raporlar ekranları (komisyon dökümü, grafikler)'
+    + '<br>· Ayrı satış/Finans ekranı (dönem toplamı BekoBot’a sorulabilir)'
+    + '<br>· BekoBot’un serbest sorulardaki Claude desteği'
     + '</div></div>';
   return h;
 }
@@ -1042,8 +1073,9 @@ function ciz(){
   if(!VERI){ return; }
   const ciziciler = { ozet:ekranOzet, ofis:ekranOfis, gorevler:ekranGorevler,
                       pazaryeri:ekranPazaryeri, islem:ekranIslem, galeri:ekranGaleri,
-                      sistem:ekranSistem };
+                      sistem:ekranSistem, bekobot:ekranBekobot };
   $("#govde").innerHTML = (ciziciler[EKRAN] || ekranOzet)();
+  const bbDugme = $("#bbAc"); if(bbDugme) bbDugme.hidden = EKRAN === "bekobot";
   ofis3dGonder();
   for(const d of document.querySelectorAll("#menu button")){
     d.setAttribute("aria-selected", String(d.dataset.ekran === EKRAN));
@@ -1282,6 +1314,24 @@ export async function uygulamaIstegi(istek, env, durumOku) {
     try {
       return Response.json(ilanAra(await env.DURUM.get("barkodBilgi","json"), q.get("ara"), {fiyat:q.get("fiyat")}),{headers:h});
     } catch { return Response.json({hata:"Katalog okunamadı."},{status:503,headers:h}); }
+  }
+
+  /* Mobil BekoBot: salt okunur, kural tabanli. Kayitli veriler + HB ilan okumasi (GET). */
+  if (yol === "bekobot") {
+    const h = {...basliklar, "cache-control":"private, no-store"};
+    if (istek.method !== "GET") return Response.json({hata:"Salt okunur."},{status:405,headers:h});
+    const k = await accessDogrula(istek,env);
+    if (!k.gecerli) return Response.json({hata:"yetkisiz"},{status:k.kod,headers:h});
+    const r = await rolBul(env,k.eposta);
+    if (!yetkisiVar(r.rol,"buybox.oku")) return Response.json({hata:"yetki yok"},{status:403,headers:h});
+    const soru = new URL(istek.url).searchParams.get("soru");
+    try {
+      const ek = await mobilEkOku(env);
+      if (!soru) return Response.json({oturum:oturumKarti(ek)},{headers:h});
+      const [katalog, ozet, d] = await Promise.all([env.DURUM.get("barkodBilgi","json"), mobilOzetOku(env), durumOku()]);
+      const cevap = await bekobotCevapla(soru, {katalog, ek, ozet, durum:bbDurum(d), hbOku:(sku) => hbIlanOku(env, sku)});
+      return Response.json({...cevap, oturum:oturumKarti(ek)},{headers:h});
+    } catch { return Response.json({hata:"BekoBot verisi okunamadı."},{status:503,headers:h}); }
   }
 
   /* ---- PROFİL UCU: KULLANICININ ROLÜ VE YETKİLERİ ----
