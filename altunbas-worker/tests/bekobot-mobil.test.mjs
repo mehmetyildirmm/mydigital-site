@@ -10,14 +10,13 @@ const paket = (veri, ek = {}) => ({ veri, ozet: oz(veri), ...ek });
 const T = "T:2026-12-24,100,90,1,1,0,0,0,0,0,0,9,0,1,1;2026-12-25,28599,28599,1,1,1,50,0,0,0,0,3431.88,0,1,0";
 const H = "H:2026-12-25,26000,25000,2,2,1,100,2500,0";
 const ek = {
-  oran: paket("9250000241:10", { okunma: "2026-12-25T23:30:00+03:00" }),
+  hb: paket("9250000241:10:28599:26311.08:2026-12-28", { okunma: "2026-12-25T22:31:00+03:00", komisyonOkunma: "2026-12-25T23:30:00+03:00" }),
   satis: paket(T + "|" + H, { tyOkunma: "2026-12-25T23:00:00+03:00", hbOkunma: "2026-12-25T22:00:00+03:00", hbBas: "2026-12-01", hbBit: "2026-12-25" }),
   oturum: { durum: "erisildi", olcum: "2026-12-25T23:27:00+03:00", tarayici: "Chrome", icDurum: "kapali", icOlcum: "2026-12-25T23:10:00+03:00" },
 };
 const katalog = { surum: 2, zaman: "2026-12-25T23:00:00+03:00", urun: {
   "9250000241": { ad: "960310 G NO FROST BUZDOLABI", model: "960310 G", stokKodu: "9250000241", fiyat: 28599, komisyon: 12 } } };
-const veri = { katalog, ek, ozet: { onayBekleyen: 200, bekleyenGorev: 3, guncellemeZamani: "2026-12-25T23:13:00+03:00" }, durum: {},
-  hbOku: async () => ({ okunma: "2026-12-26T00:00:00+03:00", satista: true, fiyat: 28599, kampanya: 26311.08, kampanyaBit: "2026-12-28" }) };
+const veri = { katalog, ek, ozet: { onayBekleyen: 200, bekleyenGorev: 3, guncellemeZamani: "2026-12-25T23:13:00+03:00" }, durum: {} };
 const sor = async (s, v = veri) => { const y = await bekobotCevapla(s, v, { simdi }); return { ...y, m: y.satirlar.join("\n") }; };
 
 test("urun sorusu iki kanali ortak hesapla verir", async () => {
@@ -29,10 +28,10 @@ test("urun sorusu iki kanali ortak hesapla verir", async () => {
   }
 });
 
-test("senaryo fiyati iki kanala uygulanir; HB hatasi uydurulmaz", async () => {
+test("senaryo fiyati iki kanala uygulanir; HB verisi yoksa uydurulmaz", async () => {
   assert.match((await sor("960310 g 8.999 TL komisyon sonrası")).m, /8\.999,00 ₺ − %12/);
-  const y = await sor("960310 g", { ...veri, hbOku: async () => ({ hata: "okunamadi" }) });
-  assert.match(y.m, /fiyat şu an okunamadı · son oran %10/);
+  assert.match((await sor("960310 g")).m, /kampanya fiyatı: 26\.311,08 ₺ \(28\.12/);
+  assert.match((await sor("960310 g", { ...veri, ek: {} })).m, /henüz aktarılmadı/);
 });
 
 test("satis donemi, sistem destek, onay sayisi, bilinmeyen soru", async () => {
@@ -68,10 +67,10 @@ const yuk = (e) => ({ uretilme: new Date().toISOString(), personel: [], gorevler
 
 test("kopru: ek dogrulanir, bozuk blok oncekini silmez, ofis ucundan donmez", async () => {
   const env = ortam();
-  assert.deepEqual((await mobilOzetYaz(env, { yuk: yuk(ek) })).ek.sort(), ["oran", "oturum", "satis"]);
-  const bozuk = { oran: { ...ek.oran, veri: "9250000241:11" } };
-  assert.match((await mobilOzetYaz(env, { yuk: yuk(bozuk) })).ekUyari, /oran/);
-  assert.equal((await mobilEkOku(env)).oran.veri, "9250000241:10");
+  assert.deepEqual((await mobilOzetYaz(env, { yuk: yuk(ek) })).ek.sort(), ["hb", "oturum", "satis"]);
+  const bozuk = { hb: { ...ek.hb, veri: "9250000241:11:1" } };
+  assert.match((await mobilOzetYaz(env, { yuk: yuk(bozuk) })).ekUyari, /hb/);
+  assert.equal((await mobilEkOku(env)).hb.veri, ek.hb.veri);
   await mobilOzetYaz(env, { yuk: yuk() });
   assert.equal((await mobilEkOku(env)).satis.veri, ek.satis.veri);
   assert.equal((await mobilOzetOku(env)).ek, undefined);

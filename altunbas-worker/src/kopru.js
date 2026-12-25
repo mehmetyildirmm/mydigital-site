@@ -101,15 +101,15 @@ function hbDenetle(h) {
   return temiz;
 }
 
-/* EK PAKET: HB komisyon orani, HB satici oturumu, gunluk satis satirlari.
+/* EK PAKET: HB satistaki ilanlar (stok kodu:oran:fiyat:kampanya:bitis), HB satici oturumu, gunluk satis satirlari.
    Metin bloklari betikle uretilir ve SHA-256 ilk 16 hanesiyle gelir; aktarim
    sirasinda tek karakter bile bozulursa blok REDDEDILIR ve onceki korunur. */
 export const EK_AZAMI_BAYT = 12 * 1024;
 const EK_BICIM = {
-  oran: /^([0-9A-Za-z_.\-]{1,40}:\d{1,2}(\.\d{1,2})?(;|$))*$/,
+  hb: /^([0-9A-Za-z_.\-]{1,40}:(\d{1,2}(\.\d{1,2})?)?:\d+(\.\d{1,2})?(:\d+(\.\d{1,2})?:\d{4}-\d\d-\d\d)?(;|$))*$/,
   satis: /^T:(\d{4}-\d\d-\d\d(,\d+(\.\d{1,2})?){14}(;|(?=\|)))*\|H:(\d{4}-\d\d-\d\d(,\d+(\.\d{1,2})?){8}(;|$))*$/,
 };
-const EK_ALANLAR = { oran: ["veri", "ozet", "okunma"], satis: ["veri", "ozet", "tyOkunma", "hbOkunma", "hbBas", "hbBit"],
+const EK_ALANLAR = { hb: ["veri", "ozet", "okunma", "komisyonOkunma"], satis: ["veri", "ozet", "tyOkunma", "hbOkunma", "hbBas", "hbBit"],
   oturum: ["durum", "olcum", "tarayici", "icDurum", "icOlcum"] };
 const tarihMi = (v) => v == null || (typeof v === "string" && v.length <= 32 && Number.isFinite(Date.parse(v)));
 
@@ -127,7 +127,7 @@ export async function ekDenetle(ek) {
     } else if (tamam) {
       tamam = typeof b.veri === "string" && b.veri.length <= EK_AZAMI_BAYT && EK_BICIM[ad].test(b.veri)
         && (await ozet(b.veri)).slice(0, 16) === b.ozet
-        && ["okunma", "tyOkunma", "hbOkunma", "hbBas", "hbBit"].every((a) => tarihMi(b[a]));
+        && ["okunma", "komisyonOkunma", "tyOkunma", "hbOkunma", "hbBas", "hbBit"].every((a) => tarihMi(b[a]));
     }
     if (tamam) temiz[ad] = b; else red.push(ad);
   }

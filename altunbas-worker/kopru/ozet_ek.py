@@ -14,9 +14,15 @@ def m(x):
 def paket(veri,**k): return dict(k,veri=veri,ozet=hashlib.sha256(veri.encode()).hexdigest()[:16])
 cik={}
 h=D.get("hbilan",{}).get("guncel")
-if h and h.get("komisyonOkunma"):
-  r=";".join("%s:%s"%(x["sku"],m(x["oran"])) for x in h["satirlar"] if x.get("satista") and isinstance(x.get("oran"),(int,float)) and x["oran"]>0)
-  cik["oran"]=paket(r,okunma=h["komisyonOkunma"])
+if h and h.get("okunma"):
+  S=[]
+  for x in h["satirlar"]:
+    if not (x.get("satista") and isinstance(x.get("fiyat"),(int,float)) and x["fiyat"]>0): continue
+    o=x.get("oran"); r="%s:%s:%s"%(x["sku"],m(o) if isinstance(o,(int,float)) and o>0 else "",m(x["fiyat"]))
+    k=x.get("kampanya") or {}
+    if isinstance(k.get("fiyat"),(int,float)) and len(str(k.get("bit")))==10: r+=":%s:%s"%(m(k["fiyat"]),k["bit"])
+    S.append(r)
+  cik["hb"]=paket(";".join(S),okunma=h["okunma"],komisyonOkunma=h.get("komisyonOkunma"))
 tk=D.get("takip",{}).get("son-durum-hepsiburada")
 if tk and tk.get("hepsiburada_durum") and tk.get("tarih"):
   ok=tk.get("oturum_kontrolu") or {}; ic=tk.get("uygulama_ici_tarayici_kontrolu") or {}
@@ -61,4 +67,8 @@ for g in sorted(G):
   x=G[g]; H.append(",".join([g,m(x[0]),m(x[1]),str(x[2]),m(x[3]),str(x[4]),m(x[5]),m(x[6]),str(x[7])]))
 if T or H:
   cik["satis"]=paket("T:"+";".join(T[-62:])+"|H:"+";".join(H[-62:]),tyOkunma=tyOlcum or None,hbOkunma=(hb or {}).get("okunma"),hbBas=(hb or {}).get("bas"),hbBit=(hb or {}).get("bit"))
-if len(sys.argv)>1: print(json.dumps(cik,ensure_ascii=False,separators=(",",":")))
+# yalniz degisen bloklar: onceki ozetler takip/son-durum-kopru.ekOzet
+onceki=(D.get("takip",{}).get("son-durum-kopru") or {}).get("ekOzet") or {}
+oz={k:hashlib.sha256(json.dumps(v,sort_keys=True,ensure_ascii=False).encode()).hexdigest()[:16] for k,v in cik.items()}
+gonder={k:v for k,v in cik.items() if onceki.get(k)!=oz[k]}
+print(json.dumps(dict(ek=gonder,ekOzet=oz),ensure_ascii=False,separators=(",",":")))

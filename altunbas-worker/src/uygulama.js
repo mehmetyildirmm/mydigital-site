@@ -2,7 +2,7 @@ import { mobilBuyboxOku } from "./mobilbuybox.js";
 import { ilanAra } from "./mobililan.js";
 import { buyboxOzeti } from "./buyboxozet.js";
 import { sepette365Ozeti } from "./sepette365.js";
-import { hbCanliYapilandirildi, hbYapilandirildi, hbIlanOku } from "./hepsiburada.js";
+import { hbCanliYapilandirildi, hbYapilandirildi } from "./hepsiburada.js";
 import { mobilOzetOku, mobilHbOku, mobilEkOku } from "./kopru.js";
 import { bekobotCevapla, oturumKarti } from "./bekobot-mobil.js";
 import { islemAl, kuyrukOku, ISLEM_TURLERI } from "./islem.js";
@@ -1316,7 +1316,7 @@ export async function uygulamaIstegi(istek, env, durumOku) {
     } catch { return Response.json({hata:"Katalog okunamadı."},{status:503,headers:h}); }
   }
 
-  /* Mobil BekoBot: salt okunur, kural tabanli. Kayitli veriler + HB ilan okumasi (GET). */
+  /* Mobil BekoBot: salt okunur, kural tabanli. Yalniz kayitli veriler. */
   if (yol === "bekobot") {
     const h = {...basliklar, "cache-control":"private, no-store"};
     if (istek.method !== "GET") return Response.json({hata:"Salt okunur."},{status:405,headers:h});
@@ -1329,7 +1329,7 @@ export async function uygulamaIstegi(istek, env, durumOku) {
       const ek = await mobilEkOku(env);
       if (!soru) return Response.json({oturum:oturumKarti(ek)},{headers:h});
       const [katalog, ozet, d] = await Promise.all([env.DURUM.get("barkodBilgi","json"), mobilOzetOku(env), durumOku()]);
-      const cevap = await bekobotCevapla(soru, {katalog, ek, ozet, durum:bbDurum(d), hbOku:(sku) => hbIlanOku(env, sku)});
+      const cevap = await bekobotCevapla(soru, {katalog, ek, ozet, durum:bbDurum(d)});
       return Response.json({...cevap, oturum:oturumKarti(ek)},{headers:h});
     } catch { return Response.json({hata:"BekoBot verisi okunamadı."},{status:503,headers:h}); }
   }

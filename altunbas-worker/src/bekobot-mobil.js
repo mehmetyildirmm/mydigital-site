@@ -1,7 +1,6 @@
 /* Mobil BekoBot: kural tabanli sohbet. Salt okunur; yapay zeka cagrisi yoktur.
- * Girdi: kayitli Trendyol katalogu, koprunun "ek" paketi (HB komisyon orani,
- * HB satici oturumu, gunluk satislar), panel ozeti ve istege bagli HB canli
- * fiyat okuyucu. Hesap ve arama masaustu ile ayni modullerdir. */
+ * Girdi: kayitli Trendyol katalogu, koprunun "ek" paketi (HB ilanlari,
+ * HB satici oturumu, gunluk satislar) ve panel ozeti. Hesap ve arama masaustu ile ayni modullerdir. */
 import { uaKatla, uaNorm, uaUrunAra, uaKomisyonNiyeti, uaRaporSorusu } from "./urun-arama.js";
 import { komisyonHesabi } from "./mobililan.js";
 
@@ -18,11 +17,12 @@ const bugunIst = (simdi) => new Date(simdi + 3 * SAAT).toISOString().slice(0, 10
 const gunEkle = (g, n) => new Date(Date.parse(g + "T00:00:00Z") + n * 24 * SAAT).toISOString().slice(0, 10);
 const gunYaz = (g) => g.slice(8, 10) + "." + g.slice(5, 7);
 
-export function oranHaritasi(ek) {
+/* HB satistaki ilanlar: stokKodu:oran:fiyat[:kampanya:bitis] */
+export function hbHaritasi(ek) {
   const m = new Map();
-  for (const p of String(ek?.oran?.veri ?? "").split(";")) {
-    const [sku, o] = p.split(":");
-    if (sku && Number(o) > 0) m.set(uaNorm(sku), { sku, oran: Number(o) });
+  for (const p of String(ek?.hb?.veri ?? "").split(";")) {
+    const [sku, o, f, k, kb] = p.split(":");
+    if (sku) m.set(uaNorm(sku), { sku, oran: Number(o) > 0 ? Number(o) : null, fiyat: Number(f) || 0, kampanya: Number(k) || null, kampanyaBit: kb ?? null });
   }
   return m;
 }
@@ -121,7 +121,7 @@ function sistemRaporu({ katalog, ek, ozet, durum }, simdi) {
   if (durum?.aktifHata != null) satirlar.push("Sunucu aktif hata: " + durum.aktifHata);
   satirlar.push("Trendyol katalog okuması: " + zaman(katalog?.baslangic ?? katalog?.zaman));
   satirlar.push("Mobil veri köprüsü: " + (ozet?.yok ? "veri yok" : zaman(ozet?.guncellemeZamani) + (ozet?.bayat ? " · ⚠ eski" : "")));
-  satirlar.push("HB komisyon oranı: " + (ek?.oran ? "ölçüm " + zaman(ek.oran.okunma) + (yasli(ek.oran.okunma, 24, simdi) ? " · eski" : "") : "aktarılmadı"));
+  satirlar.push("HB ilan verisi: " + (ek?.hb ? "fiyat " + zaman(ek.hb.okunma) + ", komisyon oranı " + zaman(ek.hb.komisyonOkunma) + (yasli(ek.hb.komisyonOkunma, 24, simdi) ? " · eski" : "") : "aktarılmadı"));
   satirlar.push("Satış arşivi: " + (ek?.satis ? "Trendyol " + zaman(ek.satis.tyOkunma) + ", Hepsiburada " + zaman(ek.satis.hbOkunma) : "aktarılmadı"));
   return { baslik: "Sistem Destek", satirlar, kaynaklar: [] };
 }
@@ -138,18 +138,18 @@ export function soruFiyati(soru) {
   return d > 0 ? d : null;
 }
 
-function urunListesi(katalog, oranlar) {
+function urunListesi(katalog, hb) {
   const cevir = (o, satista) => Object.entries(o ?? {}).map(([barkod, u]) => ({ ...u, barkod, satista }));
   const liste = [...cevir(katalog?.urun, true), ...cevir(katalog?.diger, false)];
   const var_ = new Set(liste.map((x) => uaNorm(x.stokKodu)));
-  for (const [k, v] of oranlar) {
+  for (const [k, v] of hb) {
     if (!var_.has(k)) liste.push({ ad: "Hepsiburada ilanı " + v.sku, stokKodu: v.sku, barkod: "", satista: false, yalnizHb: true });
   }
   return liste;
 }
 
-async function urunRaporu(soru, { katalog, ek, hbOku }, arama, simdi) {
-  const oranlar = oranHaritasi(ek), senaryo = soruFiyati(soru);
+function urunRaporu(soru, { katalog, ek }, arama, simdi) {
+  const hbIlan = hbHaritasi(ek), senaryo = soruFiyati(soru);
   const sirali = [...arama.liste].sort((a, b) => b.satista - a.satista);
   const katalogZamani = katalog?.baslangic ?? katalog?.zaman;
   if (sirali.length > AZAMI_URUN) {
@@ -158,7 +158,7 @@ async function urunRaporu(soru, { katalog, ek, hbOku }, arama, simdi) {
       kaynaklar: [kaynak("Trendyol kataloğu", katalogZamani, 12, simdi)] };
   }
   const satirlar = [], kaynaklar = [kaynak("Trendyol kataloğu (fiyat/komisyon)", katalogZamani, 12, simdi)];
-  if (ek?.oran) kaynaklar.push(kaynak("HB satıcı paneli (komisyon oranı)", ek.oran.okunma, 24, simdi));
+  if (ek?.hb) kaynaklar.push(kaynak("HB ilan fiyatı (API okuması)", ek.hb.okunma, 12, simdi), kaynak("HB komisyon oranı (satıcı paneli)", ek.hb.komisyonOkunma, 24, simdi));
   for (const x of sirali) {
     const kod = x.stokKodu || x.barkod;
     satirlar.push("▸ " + (x.ad ?? kod) + " (" + kod + ")");
@@ -168,17 +168,13 @@ async function urunRaporu(soru, { katalog, ek, hbOku }, arama, simdi) {
     else if (tyFiyat == null) satirlar.push("Trendyol: satışta aktif ilan yok" + (tyOran ? " · komisyon %" + tyOran : "") + ".");
     else if (!tyOran) satirlar.push("Trendyol: fiyat " + tl(tyFiyat) + " · komisyon oranı yok, hesaplanmadı.");
     else { const h = komisyonHesabi(tyFiyat, tyOran); satirlar.push("Trendyol: " + tl(tyFiyat) + " − %" + String(tyOran).replace(".", ",") + " (" + tl(h.komisyon) + ") = " + tl(h.kalan)); }
-    const o = oranlar.get(uaNorm(x.stokKodu));
-    let canli = null;
-    if (x.stokKodu && hbOku) canli = await hbOku(String(x.stokKodu).trim());
-    if (canli?.okunma && !kaynaklar.some((k) => k.ad.startsWith("HB API"))) kaynaklar.push(kaynak("HB API (fiyat, canlı)", canli.okunma, 1, simdi));
-    const hbFiyat = senaryo ?? (canli?.satista && canli.fiyat > 0 ? canli.fiyat : null);
-    if (canli?.hata) satirlar.push("Hepsiburada: fiyat şu an okunamadı" + (o ? " · son oran %" + o.oran : "") + ".");
-    else if (canli?.yok && !o) satirlar.push("Hepsiburada: bu stok koduyla ilan bulunamadı.");
-    else if (hbFiyat == null) satirlar.push("Hepsiburada: satışta aktif ilan yok" + (o ? " · komisyon %" + o.oran : "") + ".");
-    else if (!o) satirlar.push("Hepsiburada: fiyat " + tl(hbFiyat) + " · komisyon oranı yok, hesaplanmadı.");
+    const o = hbIlan.get(uaNorm(x.stokKodu));
+    const hbFiyat = senaryo ?? (o?.fiyat > 0 ? o.fiyat : null);
+    if (!ek?.hb) satirlar.push("Hepsiburada: ilan verisi mobile henüz aktarılmadı.");
+    else if (!o && !senaryo) satirlar.push("Hepsiburada: bu stok koduyla satışta ilan yok.");
+    else if (hbFiyat == null || !o?.oran) satirlar.push("Hepsiburada: " + (hbFiyat == null ? "satışta ilan yok" : "fiyat " + tl(hbFiyat) + " · komisyon oranı yok, hesaplanmadı") + ".");
     else { const h = komisyonHesabi(hbFiyat, o.oran); satirlar.push("Hepsiburada: " + tl(hbFiyat) + " − %" + String(o.oran).replace(".", ",") + " (" + tl(h.komisyon) + ", KDV hariç) = " + tl(h.kalan)); }
-    if (!senaryo && canli?.kampanya > 0) satirlar.push("Hepsiburada kampanya fiyatı: " + tl(canli.kampanya) + (canli.kampanyaBit ? " (" + gunYaz(canli.kampanyaBit) + "'e kadar)" : ""));
+    if (!senaryo && o?.kampanya) satirlar.push("Hepsiburada kampanya fiyatı: " + tl(o.kampanya) + (o.kampanyaBit >= bugunIst(simdi) ? " (" + gunYaz(o.kampanyaBit) + "'e kadar)" : " (süresi geçmiş)"));
   }
   satirlar.push((senaryo ? "Senaryo fiyatı kullanıldı. " : "") + "Komisyon sonrası tutar hesaba yatacak net para değildir: kargo, hizmet bedeli, stopaj, kampanya katkısı ve iadeler veride yok.");
   return { baslik: "Fiyat ve komisyon", satirlar, kaynaklar };
@@ -191,7 +187,7 @@ export async function bekobotCevapla(soru, veri, { simdi = Date.now() } = {}) {
   const secim = ORNEKLER.map((x) => ({ ad: x, soru: x }));
   if (uaNorm(metin).length < 2) return { baslik: "Ne öğrenmek istersiniz?", satirlar: [], secenekler: secim, kaynaklar: [] };
   const duz = uaKatla(metin);
-  const liste = urunListesi(veri.katalog, oranHaritasi(veri.ek));
+  const liste = urunListesi(veri.katalog, hbHaritasi(veri.ek));
   const arama = uaUrunAra(liste, metin);
   const niyet = uaKomisyonNiyeti(metin), rapor = uaRaporSorusu(metin);
   const satisSorusu = /satis|ciro|sattik|sattim|siparis|komisyon (toplam|ne kadar odedik)/.test(duz);
