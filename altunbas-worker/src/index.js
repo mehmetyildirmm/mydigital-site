@@ -1573,6 +1573,30 @@ function tarihDilimleri(baslangic, bitis) {
   return parcalar;
 }
 
+/* Çok kalemli siparişte her kalemin komisyon oranı farklı olabilir. Sipariş
+ * tutarı kalemlere (amount × quantity) payıyla bölünür, her pay kendi oranıyla
+ * çarpılır. Tek kalemde ve oranlar aynıyken sonuç eski hesapla birebir aynıdır.
+ * `oran` farklı oranlarda ETKİN (ağırlıklı) orandır. */
+function kalemKomisyonu(lines, tutar) {
+  const L = lines || [];
+  const oranlar = L.map((x) => Number(x.commission) || 0);
+  const ilk = oranlar[0] || 0;
+  const eksik = L.length > 1 && L.some((x) => x.commission == null);
+  const sade = { oran: ilk, tutar: Math.round(tutar * ilk) / 100, eksik };
+  if (oranlar.every((r) => r === ilk)) return sade;
+  const agirlik = L.map((x) => (Number(x.amount) || 0) * (Number(x.quantity) || 0));
+  const toplam = agirlik.reduce((a, b) => a + b, 0);
+  /* Pay hesaplanamıyorsa (kalem tutarı yok) komisyon tahmin edilmez. */
+  if (!(toplam > 0) || agirlik.some((a) => !(a > 0))) return { ...sade, eksik: true };
+  const etkin = agirlik.reduce((a, w, i) => a + w * oranlar[i], 0) / toplam;
+  return {
+    oran: Math.round(etkin * 100) / 100,
+    tutar: Math.round(tutar * etkin) / 100,
+    yontem: "kalem-agirlikli",
+    eksik,
+  };
+}
+
 async function tabloSiparisler(env, { baslangic, bitis } = {}) {
   const satirlar = [];
   const gorulen = new Set();
@@ -1601,8 +1625,7 @@ async function tabloSiparisler(env, { baslangic, bitis } = {}) {
         gorulen.add(o.orderNumber);
       const l = (o.lines || [])[0] || {};
       const tutar = Number(o.totalPrice) || 0;
-      const kom = Number(l.commission) || 0;
-      const komTut = Math.round(tutar * kom) / 100;
+      const { oran: kom, tutar: komTut, yontem, eksik: komEksik } = kalemKomisyonu(o.lines, tutar);
       satirlar.push({
         no: o.orderNumber, saat: saatTRDuvar(o.orderDate),
         /* TAM TARİH: pencere lastModifiedDate'e göre süzüldüğü için bir
@@ -1619,6 +1642,8 @@ async function tabloSiparisler(env, { baslangic, bitis } = {}) {
         kargo: o.cargoProviderName || null,
         fatura: !!(o.invoiceLink || o.invoiceNumber),
         komisyon: kom, komisyonTutar: komTut,
+        ...(yontem ? { komisyonYontemi: yontem } : {}),
+        ...(komEksik ? { komisyonEksik: true } : {}),
         brutKatki: Math.round((tutar - komTut) * 100) / 100,
         /* Satış hızı barkod bazında hesaplanır: her satırın barkodu ve adedi. */
         barkodlar: (o.lines || []).map((x) => ({
@@ -2133,4 +2158,4 @@ export default {
 
 /* Yalnızca testler için dışa aktarım. Cloudflare Worker çalışma zamanı
    sadece `default` dışa aktarımını kullanır; bunlar üretimi etkilemez. */
-export { urunSatirlari, urunSatiri, hatalariAyir, KRITIK_STOK, kapiDenetle, yetkiVar, sabitKarsilastir };
+export { kalemKomisyonu, urunSatirlari, urunSatiri, hatalariAyir, KRITIK_STOK, kapiDenetle, yetkiVar, sabitKarsilastir };
