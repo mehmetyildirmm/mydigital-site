@@ -4,7 +4,7 @@ import { buyboxOzeti } from "./buyboxozet.js";
 import { sepette365Ozeti } from "./sepette365.js";
 import { hbCanliYapilandirildi, hbYapilandirildi } from "./hepsiburada.js";
 import { mobilOzetOku, mobilHbOku, mobilEkOku } from "./kopru.js";
-import { bekobotCevapla, oturumKarti } from "./bekobot-mobil.js";
+import { bekobotCevapla, oturumKarti, satisIstegi } from "./bekobot-mobil.js";
 import { islemAl, kuyrukOku, ISLEM_TURLERI } from "./islem.js";
 import { ofis3dYaniti } from "./ofis3d.js";
 import { rolBul, kullaniciProfili, yetkisiVar } from "./roller.js";
@@ -723,10 +723,45 @@ document.addEventListener("click", (e) => {
   if(sec){ bbSor(sec.dataset.bbSoru); return; }
   if(e.target.closest("#bbAc")){ EKRAN = "bekobot"; ciz(); window.scrollTo(0,0); bbOturumYukle(); }
 });
+const SATIS = {yanit:null, hata:"", bekliyor:false, bas:"", bit:""};
+function satisKarti(){
+  if(!PROFIL || !(PROFIL.yetkiler||[]).includes("finans.oku")) return "";
+  const y = SATIS.yanit;
+  let h = '<div class="kart"><h2>Satış ve Finans</h2>'
+    + [['bugun','Bugün'],['hafta','Bu hafta'],['ay','Bu ay'],['otuz','Son 30 gün']].map(x => '<button type="button" class="bbSec" data-satis="'+x[0]+'">'+x[1]+'</button>').join("")
+    + '<form id="satisForm" class="ilanForm"><input type="date" id="satisBas" aria-label="Başlangıç" value="'+kacar(SATIS.bas)+'" required>'
+    + '<input type="date" id="satisBit" aria-label="Bitiş" value="'+kacar(SATIS.bit)+'" required><button type="submit">Göster</button></form>';
+  if(SATIS.bekliyor) h += '<div class="not">Okunuyor…</div>';
+  if(SATIS.hata) h += '<div class="not">⚠ '+kacar(SATIS.hata)+'</div>';
+  if(y){
+    h += '<h3>'+kacar(y.baslik)+'</h3>' + y.satirlar.map(s => '<div class="not">'+kacar(s)+'</div>').join("")
+      + (y.kaynaklar||[]).map(k => '<div class="not">'+(k.eski ? "⚠ ESKİ · " : "")+kacar(k.ad)+': '+kacar(k.zaman)+'</div>').join("");
+    if((y.gunler||[]).length) h += '<details><summary>Gün gün brüt</summary>' + y.gunler.map(g => '<div class="sat"><span>'+kacar(g.gun)+'</span><span style="text-align:right">TY '+kacar(g.ty ?? "veri yok")+'<br>HB '+kacar(g.hb ?? "veri yok")+'</span></div>').join("") + '</details>';
+  }
+  return h + '</div>';
+}
+async function satisYukle(sorgu){
+  if(SATIS.bekliyor) return;
+  SATIS.bekliyor = true; SATIS.hata = ""; SATIS.yanit = null; ciz();
+  try{
+    const y = await fetch("/uygulama/satis?" + sorgu, {credentials:"include", cache:"no-store"});
+    const v = await y.json().catch(()=>({}));
+    if(!y.ok) throw new Error(v.hata || "HTTP " + y.status);
+    SATIS.yanit = v;
+  }catch(err){ SATIS.hata = "Okunamadı: " + err.message; }
+  SATIS.bekliyor = false; if(EKRAN === "pazaryeri") ciz();
+}
+document.addEventListener("click", (e) => { const d = e.target.closest("[data-satis]"); if(d) satisYukle("donem=" + d.dataset.satis); });
+document.addEventListener("submit", (e) => {
+  if(e.target.id !== "satisForm") return;
+  e.preventDefault();
+  SATIS.bas = $("#satisBas").value; SATIS.bit = $("#satisBit").value;
+  satisYukle("bas=" + encodeURIComponent(SATIS.bas) + "&bit=" + encodeURIComponent(SATIS.bit));
+});
 function ekranPazaryeri(){
   const p = VERI.pazaryeri || {};
   const ty = p.trendyol || {}, hbC = p.hepsiburadaCanli || {}, hbS = p.hepsiburadaSit || {};
-  let h = '<div class="kart"><h2>Trendyol · canlı</h2>'
+  let h = satisKarti() + '<div class="kart"><h2>Trendyol · canlı</h2>'
     + '<div class="sat"><span>Bağlantı</span>'+rozet(ty.baglanti)+'</div>'
     + '<div class="sat"><span>Ürün / varyant</span><b>'+sayi(ty.urun)+' / '+sayi(ty.varyant)+'</b></div>'
     + '<div class="sat"><span>Buybox bizde (ölçülenler içinde)</span><b>'+bbSayi(ty.buyboxBizde,sayi)+'</b></div>'
@@ -1332,6 +1367,20 @@ export async function uygulamaIstegi(istek, env, durumOku) {
       const cevap = await bekobotCevapla(soru, {katalog, ek, ozet, durum:bbDurum(d)});
       return Response.json({...cevap, oturum:oturumKarti(ek)},{headers:h});
     } catch { return Response.json({hata:"BekoBot verisi okunamadı."},{status:503,headers:h}); }
+  }
+
+  /* ---- SATIS VE FINANS: yalniz kayitli ozet, GET. ---- */
+  if (yol === "satis") {
+    const h = {"Cache-Control":"no-store"};
+    if (istek.method !== "GET") return Response.json({hata:"Bu uç yalnızca okur."},{status:405,headers:h});
+    const k = await accessDogrula(istek, env);
+    if (!k.gecerli) return Response.json({hata:"yetkisiz"},{status:k.kod,headers:h});
+    const r = await rolBul(env,k.eposta);
+    if (!yetkisiVar(r.rol,"finans.oku")) return Response.json({hata:"yetki yok"},{status:403,headers:h});
+    try {
+      const v = satisIstegi(await mobilEkOku(env), new URL(istek.url).searchParams);
+      return Response.json(v,{status:v.hata?400:200,headers:h});
+    } catch { return Response.json({hata:"Satış verisi okunamadı."},{status:503,headers:h}); }
   }
 
   /* ---- PROFİL UCU: KULLANICININ ROLÜ VE YETKİLERİ ----
