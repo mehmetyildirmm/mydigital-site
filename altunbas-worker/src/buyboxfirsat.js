@@ -302,7 +302,8 @@ export function katalogSayfasi(taslak, {sayfa, toplamSayfa, toplamUrun, urunSayi
     if (!x.satista) continue;
     if (!x.barkod) { eksikBarkod++; continue; }
     urun[x.barkod] = {ad:x.ad || null, fiyat:Number(x.fiyat) > 0 ? Number(x.fiyat) : null,
-      stok:x.stok ?? null, fiyatZamani:new Date(simdi).toISOString()};
+      stok:x.stok ?? null, fiyatZamani:new Date(simdi).toISOString(),
+      model:x.model ?? null, stokKodu:x.stokKodu ?? null, komisyon:Number(x.komisyon) > 0 ? Number(x.komisyon) : null};
   }
   const yeni={...taslak, urun, eksikBarkod, okunan:taslak.okunan+urunSayisi, sonraki:sayfa+1};
   if (yeni.sonraki < toplamSayfa) return {taslak:yeni,bilgi:null};
