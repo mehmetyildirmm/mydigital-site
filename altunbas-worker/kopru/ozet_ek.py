@@ -77,6 +77,35 @@ for g in sorted(G):
   x=G[g]; H.append(",".join([g,m(x[0]),m(x[1]),str(x[2]),m(x[3]),str(x[4]),m(x[5]),m(x[6]),str(x[7])]))
 if T or H:
   cik["satis"]=paket("T:"+";".join(T[-62:])+"|H:"+";".join(H[-62:]),tyOkunma=tyOlcum or None,hbOkunma=(hb or {}).get("okunma"),hbBas=(hb or {}).get("bas"),hbBit=(hb or {}).get("bit"))
+# model bazli satis: kod,gun toplamlari. Kod = barkod; yoksa urun adindaki urun kodu.
+import re
+def kodu(r):
+  k=str((oran.get(r["no"]) or {}).get("kod") or "")
+  if not re.fullmatch(r"[0-9A-Za-z_.\-]{1,40}",k):
+    b=re.findall(r"\b\d{8,13}\b",str(r.get("urun") or "")); k=b[-1] if b else "bilinmiyor"
+  return k
+UT={};UH={};gorulen=set()
+for g in sorted(ars):
+  for r in ars[g].get("satirlar") or []:
+    if r.get("siparisGunu")!=g or r["no"] in gorulen: continue
+    gorulen.add(r["no"])
+    if son[r["no"]][1] in DIS: continue
+    c=1 if num((oran.get(r["no"]) or {}).get("kalem"))>1 else 0
+    x=UT.setdefault((g,kodu(r),c),[0,0]); x[0]+=num(r.get("adet")); x[1]+=num(r.get("brut"))
+for r in (hb or {}).get("siparisler") or []:
+  k=str(r.get("kod") or "")
+  if not re.fullmatch(r"[0-9A-Za-z_.\-]{1,40}",k): k="bilinmiyor"
+  x=UH.setdefault((r["gun"],k,1 if r.get("talep") else 0),[0,0]); x[0]+=num(r.get("adet")); x[1]+=r["indirimli"]+r["indirim"]
+if UT or UH:
+  gunler=sorted({k[0] for k in UT}|{k[0] for k in UH}); i=0
+  while True:
+    bas=gunler[i]
+    bl=lambda D_: ";".join("%s,%s,%d,%s,%d"%(k,g,v[0],m(v[1]),c) for (g,k,c),v in sorted(D_.items()) if g>=bas)
+    veri="T:"+bl(UT)+"|H:"+bl(UH)
+    if len(veri)<=12000 or i==len(gunler)-1: break
+    i+=1   # sigmazsa en eski gun cikar; kapsam "bas" ile bildirilir
+  tg=sorted(x.split(",")[0] for x in T)
+  cik["urun"]=paket(veri,bas=bas,tyBas=tg[0] if tg else None,tyBit=tg[-1] if tg else None,hbBas=(hb or {}).get("bas"),hbBit=(hb or {}).get("bit"),tyOkunma=tyOlcum or None,hbOkunma=(hb or {}).get("okunma"))
 # yalniz degisen bloklar: onceki ozetler takip/son-durum-mobil-ek.ekOzet
 onceki=(D.get("takip",{}).get("son-durum-mobil-ek") or {}).get("ekOzet") or {}
 oz={k:hashlib.sha256(json.dumps(v,sort_keys=True,ensure_ascii=False).encode()).hexdigest()[:16] for k,v in cik.items()}

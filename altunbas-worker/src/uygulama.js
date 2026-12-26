@@ -1367,8 +1367,8 @@ export async function uygulamaIstegi(istek, env, durumOku) {
     try {
       const ek = await mobilEkOku(env);
       if (!soru) return Response.json({oturum:oturumKarti(ek)},{headers:h});
-      const [katalog, ozet, d] = await Promise.all([env.DURUM.get("barkodBilgi","json"), mobilOzetOku(env), durumOku()]);
-      const cevap = await bekobotCevapla(soru, {katalog, ek, ozet, durum:bbDurum(d)});
+      const [katalog, ozet, d, sepet] = await Promise.all([env.DURUM.get("barkodBilgi","json"), mobilOzetOku(env), durumOku(), sepette365Ozeti(env).catch(() => null)]);
+      const cevap = await bekobotCevapla(soru, {katalog, ek, ozet, sepet, durum:bbDurum(d)});
       return Response.json({...cevap, oturum:oturumKarti(ek)},{headers:h});
     } catch { return Response.json({hata:"BekoBot verisi okunamadı."},{status:503,headers:h}); }
   }
