@@ -68,7 +68,14 @@ export function hbDonem(ek, bas, bit) {
     s.brut += a[0]; s.tutar += a[1]; s.siparis += a[2]; s.adet += a[3];
     s.talep += a[4]; s.talepTutar += a[5]; s.komisyon += a[6]; s.komisyonYok += a[7];
   }
+  s.olculemedi = s.siparis === 0 && !(k.hbOkunma && z0 < hbOkumaGunu(k));
   return s;
+}
+
+/* Okuma gununden ONCEKI gunler kapanmistir. Okuma gunu ve sonrasi icin kayit yoklugu 0 satis degildir. */
+function hbOkumaGunu(k) {
+  const t = Date.parse(k?.hbOkunma ?? "");
+  return Number.isNaN(t) ? "" : bugunIst(t);
 }
 
 export function donemler(bugun) {
@@ -92,6 +99,7 @@ export function satisRaporu(ek, bas, bit, ad, simdi) {
     if (t.okunan < t.gunSayisi) satirlar.push("⚠ Trendyol KISMİ: " + t.okunan + "/" + t.gunSayisi + " gün tam; toplam değildir.");
   }
   if (h.yok) satirlar.push("Hepsiburada: veri yok (0 satış demek değildir).");
+  else if (h.olculemedi) satirlar.push("Hepsiburada: ölçülen sipariş yok (gün kapanmadan okundu; 0 satış demek değildir).");
   else {
     satirlar.push("Hepsiburada: " + tl(h.brut) + " brüt · indirim sonrası " + tl(h.tutar) + " · " + h.siparis + " sipariş, " + h.adet + " adet");
     satirlar.push("Hepsiburada komisyon (API): " + tl(h.komisyon) + (h.komisyonYok ? " · " + h.komisyonYok + " siparişte yok" : "") + (h.talep ? " · dahil, iade/talep açılmış " + h.talep + " (" + tl(h.talepTutar) + ")" : ""));
@@ -109,7 +117,8 @@ export function gunDokumu(ek, bas, bit, bugun) {
   const k = ek?.satis, sonuc = [];
   for (let g = bit; g >= bas; g = gunEkle(g, -1)) {
     const t = ty.get(g), okundu = k?.hbBas && g >= k.hbBas && g <= k.hbBit;
-    sonuc.push({ gun: gunYaz(g), ty: t ? tl(t[0]) + (t[12] === 1 && (g >= bugun || t[13] === 1) ? "" : " (gün kapanmadı)") : null, hb: okundu ? tl(hb.get(g)?.[0] ?? 0) : null });
+    const kapandi = okundu && g < hbOkumaGunu(k);
+    sonuc.push({ gun: gunYaz(g), ty: t ? tl(t[0]) + (t[12] === 1 && (g >= bugun || t[13] === 1) ? "" : " (gün kapanmadı)") : null, hb: okundu && hb.has(g) ? tl(hb.get(g)[0]) : kapandi ? tl(0) : null });
   }
   return sonuc;
 }
