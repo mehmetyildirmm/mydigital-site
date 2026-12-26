@@ -108,8 +108,9 @@ export const EK_AZAMI_BAYT = 12 * 1024;
 const EK_BICIM = {
   hb: /^([0-9A-Za-z_.\-]{1,40}:(\d{1,2}(\.\d{1,2})?)?:\d+(\.\d{1,2})?(:\d+(\.\d{1,2})?:\d{4}-\d\d-\d\d)?(;|$))*$/,
   satis: /^T:(\d{4}-\d\d-\d\d(,\d+(\.\d{1,2})?){14}(;|(?=\|)))*\|H:(\d{4}-\d\d-\d\d(,\d+(\.\d{1,2})?){8}(;|$))*$/,
+  urun: /^T:([0-9A-Za-z_.\-]{1,40},\d{4}-\d\d-\d\d,\d+,\d+(\.\d{1,2})?,[01](;|(?=\|)))*\|H:([0-9A-Za-z_.\-]{1,40},\d{4}-\d\d-\d\d,\d+,\d+(\.\d{1,2})?,[01](;|$))*$/,
 };
-const EK_ALANLAR = { hb: ["veri", "ozet", "okunma", "komisyonOkunma"], satis: ["veri", "ozet", "tyOkunma", "hbOkunma", "hbBas", "hbBit"],
+const EK_ALANLAR = { urun: ["veri", "ozet", "bas", "tyBas", "tyBit", "hbBas", "hbBit", "tyOkunma", "hbOkunma"], hb: ["veri", "ozet", "okunma", "komisyonOkunma"], satis: ["veri", "ozet", "tyOkunma", "hbOkunma", "hbBas", "hbBit"],
   oturum: ["durum", "olcum", "tarayici", "icDurum", "icOlcum"] };
 const tarihMi = (v) => v == null || (typeof v === "string" && v.length <= 32 && Number.isFinite(Date.parse(v)));
 
@@ -127,7 +128,7 @@ export async function ekDenetle(ek) {
     } else if (tamam) {
       tamam = typeof b.veri === "string" && b.veri.length <= EK_AZAMI_BAYT && EK_BICIM[ad].test(b.veri)
         && (await ozet(b.veri)).slice(0, 16) === b.ozet
-        && ["okunma", "komisyonOkunma", "tyOkunma", "hbOkunma", "hbBas", "hbBit"].every((a) => tarihMi(b[a]));
+        && ["okunma", "komisyonOkunma", "tyOkunma", "hbOkunma", "hbBas", "hbBit", "bas", "tyBas", "tyBit"].every((a) => tarihMi(b[a]));
     }
     if (tamam) temiz[ad] = b; else red.push(ad);
   }
@@ -329,6 +330,7 @@ export async function mobilOzetYaz(env, args = {}) {
   /* Gonderilmeyen veya reddedilen ek bloklari onceki kayittan KORUNUR. */
   const ekSonuc = args.yuk.ek === undefined || args.yuk.ek === null ? { temiz: {}, red: [] } : await ekDenetle(args.yuk.ek);
   const ek = { ...(onceki?.veri?.ek ?? {}), ...ekSonuc.temiz };
+  if (ek.urun && new TextEncoder().encode(JSON.stringify({ ...denetim.temiz, ek })).length > KOPRU_AZAMI_BAYT) delete ek.urun;
   if (Object.keys(ek).length) {
     const ekli = { ...denetim.temiz, ek };
     const boyut = new TextEncoder().encode(JSON.stringify(ekli)).length;

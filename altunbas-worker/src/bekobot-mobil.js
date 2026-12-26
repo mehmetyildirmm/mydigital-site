@@ -1,7 +1,7 @@
 /* Mobil BekoBot: kural tabanli sohbet. Salt okunur; yapay zeka cagrisi yoktur.
  * Girdi: kayitli Trendyol katalogu, koprunun "ek" paketi (HB ilanlari,
  * HB satici oturumu, gunluk satislar) ve panel ozeti. Hesap ve arama masaustu ile ayni modullerdir. */
-import { uaKatla, uaNorm, uaUrunAra, uaKomisyonNiyeti, uaRaporSorusu } from "./urun-arama.js";
+import { uaKatla, uaNorm, uaUrunAra, uaKomisyonNiyeti, uaRaporSorusu, uaSatisNiyeti, uaModelSatis } from "./urun-arama.js";
 import { komisyonHesabi } from "./mobililan.js";
 
 const SAAT = 3600_000;
@@ -219,6 +219,47 @@ function urunRaporu(soru, { katalog, ek }, arama, simdi) {
   return { baslik: "Fiyat ve komisyon", satirlar, kaynaklar };
 }
 
+/* Model bazli satis: ek.urun blogu "T:kod,gun,adet,brut,coklu;...|H:kod,gun,adet,brut,talep;..." */
+export function urunSatirlari(ek) {
+  const s = { T: [], H: [] };
+  for (const bolum of String(ek?.urun?.veri ?? "").split("|")) {
+    const k = bolum.slice(0, 1);
+    if (!s[k]) continue;
+    for (const x of bolum.slice(2).split(";")) {
+      if (!x) continue;
+      const [kod, gun, adet, brut, b] = x.split(",");
+      s[k].push({ kod, gun, adet: Number(adet), brut: Number(brut), ...(k === "T" ? { coklu: b === "1" } : { talep: b === "1" }) });
+    }
+  }
+  return s;
+}
+
+function modelSatisRaporu(soru, veri, liste, simdi) {
+  const u = veri.ek?.urun, r = urunSatirlari(veri.ek);
+  const kap = (bas, bit) => bas && bit ? { bas: u.bas && u.bas > bas ? u.bas : bas, bit } : null;
+  const eksikGun = satisSatirlari(veri.ek).T.filter((x) => x.a[12] !== 1).length;
+  const s = uaModelSatis({ soru, urunler: liste, ty: r.T, hb: r.H, bugun: bugunIst(simdi),
+    kapsam: { ty: u && kap(u.tyBas, u.tyBit) ? { ...kap(u.tyBas, u.tyBit), not: eksikGun ? eksikGun + " gün eksik okundu" : "" } : null, hb: u ? kap(u.hbBas, u.hbBit) : null } });
+  if (!s) return null;
+  if (!u) return { baslik: s.baslik, satirlar: ["Model bazlı satış verisi mobile henüz aktarılmadı. Bu, 0 satış demek değildir. Masaüstü BekoBot'ta aynı soru arşivden cevaplanır."], kaynaklar: [] };
+  return { ...s, kaynaklar: [kaynak("Trendyol gün arşivi", u.tyOkunma, 24, simdi), kaynak("Hepsiburada sipariş arşivi", u.hbOkunma, 24, simdi)] };
+}
+
+/* Sepette365 XML: baglanti, son basarili guncelleme ve dogrulanmis katalog kapsami. */
+export function sepetRaporu(x, simdi = Date.now()) {
+  const baslik = "Sepette365 XML";
+  const an = (v) => typeof v === "number" ? new Date(v).toISOString() : v;
+  if (!x) return { baslik, satirlar: ["XML durumu okunamadı; bağlantı bilinmiyor."], kaynaklar: [] };
+  const satirlar = ["Bağlantı: " + (!x.bagli ? "doğrulanmadı (katalog henüz alınmadı)" : x.hata ? "son denemede hata" : x.bayat ? "veri eski" : "bağlı"),
+    "Son başarılı güncelleme: " + (x.sonKontrol ? zaman(an(x.sonKontrol)) : "yok"), ...(x.degisti ? ["Katalog içeriği son değişim: " + zaman(an(x.degisti))] : [])];
+  if (x.hata) satirlar.push("Hata: " + String(x.hata).slice(0, 80));
+  const c = x.sayim;
+  if (c) satirlar.push("Doğrulanmış katalog kapsamı: " + c.urun + " ürün · kaynak stoklu " + c.kaynakStoklu + " · fiyatı eksik " + c.fiyatsiz + " · pasif " + c.pasif + " · barkodsuz " + c.barkodsuz + " · çakışan barkod " + c.cakisanBarkod);
+  else satirlar.push("Doğrulanmış katalog kapsamı: yok.");
+  satirlar.push("Stok, XML kaynak stoğudur; fiziksel mağaza stoğu değildir. Sepette365 satışları bu arşivde yoktur.");
+  return { baslik, satirlar, kaynaklar: x.sonKontrol ? [{ ad: "Sepette365 XML", zaman: zaman(an(x.sonKontrol)), eski: !!x.bayat }] : [] };
+}
+
 const ORNEKLER = ["960310 g komisyon sonrası", "bu ay satış", "hepsiburada oturumu açık mı", "bekleyen onay kaç"];
 
 export async function bekobotCevapla(soru, veri, { simdi = Date.now() } = {}) {
@@ -232,6 +273,9 @@ export async function bekobotCevapla(soru, veri, { simdi = Date.now() } = {}) {
   const satisSorusu = /satis|ciro|sattik|sattim|siparis|komisyon (toplam|ne kadar odedik)/.test(duz);
   const sistem = /otur|giris|baglanti|\bapi\b|\bxml\b|kopru|senkron|guncel|yenilen|hata|ariza|calism|gelmi|gorunm|sistem|neden|taze|okunm/.test(duz);
 
+  const sepet = /\bxml\b|sepette ?365|sepette365/.test(duz);
+  if (sepet) return sepetRaporu(veri.sepet, simdi);
+  if (uaSatisNiyeti(metin)) { const s = modelSatisRaporu(metin, veri, liste, simdi); if (s) return s; }
   if (arama.liste.length && (arama.kodlu || (niyet && !rapor))) return urunRaporu(metin, veri, arama, simdi);
   if (sistem) return sistemRaporu(veri, simdi);
   if (satisSorusu) {

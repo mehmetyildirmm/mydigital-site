@@ -114,3 +114,97 @@ export function uaUrunAra(liste, soru) {
   }
   return { liste: [], tur: "yok", kodlu: false, anahtar: ad.join(" "), oneriler: [] };
 }
+
+/* ---------- Model bazli satis (adet/ciro): komisyon/fiyat niyetinden AYRI ---------- */
+export function uaSatisNiyeti(soru) {
+  const s = uaKatla(soru);
+  if (/komisyon|hakedis|fiyat|yatar|yatacak|yatan|yatiyor|elim(iz)?(e|de)\b|\bkalir|\bkalan|\bkalacak|\bkaliyor|satarsa|satsa|satilirsa|satinca|gecer|kesinti/.test(s)) return false;
+  if (/stok/.test(s) && !/satti|satil|ciro/.test(s)) return false;
+  return /satti|satil(di|an|mis)|\bsatis(imiz|i|lari|larimiz)?\b|kac (adet|tane)|\bciro/.test(s);
+}
+const UA_AYLAR = ["ocak", "subat", "mart", "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik"];
+const uaGun = (g, n) => new Date(Date.parse(g + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+const uaYaz = (g) => g.slice(8, 10) + "." + g.slice(5, 7);
+/* null: donem soylenmedi (tum arsiv). desteksiz: tarih var ama secilemiyor. */
+export function uaDonemSec(soru, bugun) {
+  const s = uaKatla(soru), ay = bugun.slice(0, 8) + "01", hafta = uaGun(bugun, -((new Date(bugun + "T00:00:00Z").getUTCDay() + 6) % 7));
+  const d = (ad, bas, bit) => ({ ad, bas, bit });
+  if (/\b\d{1,2}[./]\d{1,2}([./]\d{2,4})?\b|gecen yil|yilbasi|\b20\d\d\b/.test(s)) return { desteksiz: true };
+  const n = s.match(/son (\d{1,3}) gun/);
+  if (n) return d("son " + n[1] + " gün", uaGun(bugun, 1 - Number(n[1])), bugun);
+  if (/\bbugun/.test(s)) return d("bugün", bugun, bugun);
+  if (/\bdun\b|\bdunku/.test(s)) return d("dün", uaGun(bugun, -1), uaGun(bugun, -1));
+  if (/gecen hafta/.test(s)) return d("geçen hafta", uaGun(hafta, -7), uaGun(hafta, -1));
+  if (/hafta/.test(s)) return d("bu hafta", hafta, bugun);
+  if (/gecen ay/.test(s)) { const son = uaGun(ay, -1); return d("geçen ay", son.slice(0, 8) + "01", son); }
+  if (/bu ay\b|aylik/.test(s)) return d("bu ay", ay, bugun);
+  if (/bu yil/.test(s)) return d("bu yıl", bugun.slice(0, 4) + "-01-01", bugun);
+  const i = UA_AYLAR.findIndex((a) => new RegExp("\\b" + a + "(['’]?(ta|te|da|de))?( ayi\\w*)?\\b").test(s));
+  if (i >= 0) {
+    const yil = Number(bugun.slice(0, 4)) - (i + 1 > Number(bugun.slice(5, 7)) ? 1 : 0), m = String(i + 1).padStart(2, "0");
+    return d(UA_AYLAR[i] + " " + yil, yil + "-" + m + "-01", uaGun(new Date(Date.UTC(yil, i + 1, 1)).toISOString().slice(0, 10), -1));
+  }
+  return null;
+}
+const uaTL = (v) => Number(v).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " ₺";
+/* urunler: katalog. ty: [{gun,kod,ad,adet,brut,haric,coklu}] hb: [{gun,kod,adet,brut,talep}]
+ * kapsam: {ty:{bas,bit,not}|null, hb:{bas,bit}|null}. Soruda urun kodu yoksa null doner.
+ * Kayit bulunamamasi HICBIR ZAMAN 0 satis olarak yazilmaz. */
+export function uaModelSatis({ soru, urunler, ty, hb, kapsam, bugun }) {
+  const kayitUrun = new Map();
+  for (const r of ty || []) if (r.ad || r.kod) kayitUrun.set("ty|" + r.ad + "|" + r.kod, { ad: r.ad || "", barkod: r.kod, kayit: true });
+  for (const r of hb || []) if (r.kod) kayitUrun.set("hb|" + r.kod, { ad: "", stokKodu: r.kod, kayit: true });
+  const hepsi = [...(urunler || []), ...kayitUrun.values()];
+  /* Satis ve donem sozcukleri urun koduna karismasin ("... satis adedi"). */
+  const sorgu = uaKatla(soru).replace(/son \d+ gun|\b(satis\w*|satti\w*|satil\w*|adet\w*|adedi|ciro\w*|kac|tane|toplam\w*|bugun\w*|dun|dunku|gecen|hafta\w*|aylik|ay|yil|gun|ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik)\b/g, " ");
+  const arama = uaUrunAra(hepsi, sorgu);
+  if (!arama.kodlu) return null;
+  const kod = String(arama.anahtar).toLocaleUpperCase("tr-TR"), donem = uaDonemSec(soru, bugun);
+  if (donem && donem.desteksiz) return { baslik: "Satış: " + kod, satirlar: ["Bu tarih ifadesi model sorgusunda seçilemiyor. “bugün”, “dün”, “bu hafta”, “bu ay”, “geçen ay”, “son 30 gün” ya da ay adı yazın; dönem yazmazsanız tüm arşiv taranır."] };
+  if (!arama.liste.length) return { baslik: "Ürün bulunamadı: " + kod, satirlar: ["Katalogda ve satış arşivinde bu kod yok. Bu, 0 satış demek değildir. Stok kodu veya barkod deneyin."] };
+  /* Tam stok kodu/barkod yazildiysa yalniz o urun; model yazildiysa o modeli tasiyan TUM urunler ayri ayri. */
+  const tam = hepsi.filter((x) => [x.barkod, x.stokKodu, x.hbSku].some((a) => uaNorm(a) === arama.anahtar));
+  const adaylar = tam.length ? tam : hepsi.filter((x) => uaKodlar(x).has(arama.anahtar));
+  const gruplar = [];
+  for (const x of adaylar.length ? adaylar : arama.liste) {
+    const g = { K: new Set(), adlar: new Set(), urun: x.kayit || x.yalnizHb ? [] : [x], kayitAd: x.ad || "", kod: x.stokKodu || x.barkod };
+    for (const a of [x.barkod, x.stokKodu, x.hbSku]) { const n = uaNorm(a); if (n.length >= 5) g.K.add(n); }
+    for (const m of String(x.ad ?? "").match(/\b\d{8,13}\b/g) || []) g.K.add(m);
+    if (x.kayit && x.ad) g.adlar.add(x.ad);
+    for (let i = gruplar.length - 1; i >= 0; i--) {
+      const o = gruplar[i];
+      if (![...o.K].some((k) => g.K.has(k)) && ![...o.adlar].some((a) => g.adlar.has(a))) continue;
+      o.K.forEach((k) => g.K.add(k)); o.adlar.forEach((a) => g.adlar.add(a)); g.urun = o.urun.concat(g.urun);
+      g.kayitAd = g.kayitAd || o.kayitAd; gruplar.splice(i, 1);
+    }
+    gruplar.push(g);
+  }
+  if (gruplar.length > 4) return { baslik: gruplar.length + " ürün eşleşti. Hangisi?", satirlar: ["Stok kodu ya da barkodu tam yazın."],
+    secenekler: gruplar.slice(0, 6).map((g) => ({ ad: String(g.urun[0]?.ad || g.kayitAd || g.kod).slice(0, 48), soru: (g.urun[0]?.stokKodu || g.kod) + " kaç adet sattık" })) };
+  gruplar.sort((a, b) => String(a.urun[0]?.ad || a.kayitAd).localeCompare(String(b.urun[0]?.ad || b.kayitAd), "tr"));
+  const icinde = (r) => !donem || (r.gun >= donem.bas && r.gun <= donem.bit);
+  const satirlar = [];
+  const kanal = (g, ad, rows, kap) => {
+    if (!kap || !kap.bas) return satirlar.push(ad + ": satış arşivi yok. Bu, 0 satış demek değildir.");
+    const uyar = (r) => g.K.has(uaNorm(r.kod)) || (!!r.ad && (g.adlar.has(r.ad) || (String(r.ad).match(/\b\d{8,13}\b/g) || []).some((m) => g.K.has(m))));
+    const l = (rows || []).filter((r) => icinde(r) && uyar(r)), say = l.filter((r) => !r.haric && !r.coklu);
+    const top = (f) => say.reduce((t, r) => t + (Number(r[f]) || 0), 0);
+    if (say.length) satirlar.push(ad + ": " + top("adet") + " adet · " + uaTL(top("brut")) + " brüt ciro");
+    else satirlar.push(ad + ": sayılabilen satış kaydı bulunamadı. Bu, 0 satış demek değildir.");
+    const haric = l.filter((r) => r.haric).reduce((t, r) => t + (Number(r.adet) || 0), 0), coklu = l.filter((r) => r.coklu && !r.haric).length;
+    const talep = say.filter((r) => r.talep).length;
+    if (haric) satirlar.push(ad + " hariç tutulan (iptal/iade/tedarik edilemedi): " + haric + " adet");
+    if (coklu) satirlar.push("⚠ " + ad + ": " + coklu + " çok kalemli sipariş modele ayrıştırılamadı, sayılmadı.");
+    if (talep) satirlar.push("⚠ " + ad + ": sayılan kayıtların " + talep + " tanesinde iade/talep açılmış.");
+  };
+  if (gruplar.length > 1) satirlar.push(gruplar.length + " ayrı ürün eşleşti; her biri ayrı sayıldı.");
+  for (const g of gruplar) {
+    satirlar.push("▸ " + (g.urun[0]?.ad || g.kayitAd || "Katalog adı yok") + " (" + String(g.urun[0]?.stokKodu || g.kod).trim() + ")");
+    kanal(g, "Trendyol", ty, kapsam.ty); kanal(g, "Hepsiburada", hb, kapsam.hb);
+  }
+  const kap = (ad, k) => k && k.bas ? ad + " " + uaYaz(k.bas) + "–" + uaYaz(k.bit) + (k.not ? " (" + k.not + ")" : "") : ad + " yok";
+  satirlar.push("Arşiv kapsamı: " + kap("Trendyol", kapsam.ty) + " · " + kap("Hepsiburada", kapsam.hb) + ". Daha eski satışlar arşivde yok; iki kanal toplanmadı.");
+  if (donem && [kapsam.ty, kapsam.hb].some((k) => k && k.bas && (donem.bas < k.bas || donem.bit > k.bit))) satirlar.push("⚠ KISMİ: seçilen dönem arşiv kapsamını aşıyor.");
+  satirlar.push("Hepsiburada’da iptaller kaynakta yoktur ve çok kalemli siparişte yalnız ilk kalemin kodu tutulur. Brüt ciro net kâr değildir.");
+  return { baslik: "Satış: " + kod + " · " + (donem ? donem.ad + " (" + uaYaz(donem.bas) + (donem.bas === donem.bit ? "" : "–" + uaYaz(donem.bit)) + ")" : "tüm arşiv"), satirlar };
+}
