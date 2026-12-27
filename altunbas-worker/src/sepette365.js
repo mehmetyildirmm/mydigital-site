@@ -294,6 +294,12 @@ function gizliParcalar(adres) {
   } catch (_) { return []; }
 }
 
+/* BekoBot: yalniz HB'de bulunan ilanlara ad vermek icin model/ad/barkod (salt okunur KV). */
+export async function sepette365AdKaynagi(env) {
+  const k = await env.DURUM.get(ANAHTAR.katalog, "json");
+  return (k?.satirlar ?? []).map((s) => ({ model: s[2], ad: s[3], barkod: s[1] }));
+}
+
 export async function sepette365Urunler(env, args = {}, simdi = Date.now()) {
   const g = girdi(args);
   if (g.hataliAlan) return { hata: "gecersiz-girdi", alan: g.hataliAlan };
