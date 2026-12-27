@@ -1,7 +1,7 @@
 /* Mobil BekoBot: kural tabanli sohbet. Salt okunur; yapay zeka cagrisi yoktur.
  * Girdi: kayitli Trendyol katalogu, koprunun "ek" paketi (HB ilanlari,
  * HB satici oturumu, gunluk satislar) ve panel ozeti. Hesap ve arama masaustu ile ayni modullerdir. */
-import { uaKatla, uaNorm, uaUrunAra, uaKomisyonNiyeti, uaRaporSorusu, uaSatisNiyeti, uaModelSatis } from "./urun-arama.js";
+import { uaKatla, uaNorm, uaUrunAra, uaKomisyonNiyeti, uaRaporSorusu, uaSatisNiyeti, uaModelSatis, uaKod, uaKodAnahtari, uaKodSec } from "./urun-arama.js";
 import { komisyonHesabi } from "./mobililan.js";
 
 const SAAT = 3600_000;
@@ -18,11 +18,12 @@ const gunEkle = (g, n) => new Date(Date.parse(g + "T00:00:00Z") + n * 24 * SAAT)
 const gunYaz = (g) => g.slice(8, 10) + "." + g.slice(5, 7);
 
 /* HB satistaki ilanlar: stokKodu:oran:fiyat[:kampanya:bitis] */
-export function hbHaritasi(ek) {
+export function hbHaritasi(ek, anahtar) {
   const m = new Map();
+  const A = anahtar ?? uaKodAnahtari(String(ek?.hb?.veri ?? "").split(";").map((p) => p.split(":")[0]));
   for (const p of String(ek?.hb?.veri ?? "").split(";")) {
     const [sku, o, f, k, kb] = p.split(":");
-    if (sku) m.set(uaNorm(sku), { sku, oran: Number(o) > 0 ? Number(o) : null, fiyat: Number(f) || 0, kampanya: Number(k) || null, kampanyaBit: kb ?? null });
+    if (sku) m.set(A(sku), { sku, oran: Number(o) > 0 ? Number(o) : null, fiyat: Number(f) || 0, kampanya: Number(k) || null, kampanyaBit: kb ?? null });
   }
   return m;
 }
@@ -177,18 +178,28 @@ export function soruFiyati(soru) {
   return d > 0 ? d : null;
 }
 
-function urunListesi(katalog, hb) {
+/* Trendyol ve HB kodlari tek kurala gore anahtarlanir. */
+function kodKurali(katalog, ek) {
+  const ty = [...Object.values(katalog?.urun ?? {}), ...Object.values(katalog?.diger ?? {})].map((u) => u.stokKodu);
+  return uaKodAnahtari([...ty, ...String(ek?.hb?.veri ?? "").split(";").map((p) => p.split(":")[0])]);
+}
+
+function urunListesi(katalog, hb, A, adlar) {
   const cevir = (o, satista) => Object.entries(o ?? {}).map(([barkod, u]) => ({ ...u, barkod, satista }));
   const liste = [...cevir(katalog?.urun, true), ...cevir(katalog?.diger, false)];
-  const var_ = new Set(liste.map((x) => uaNorm(x.stokKodu)));
+  const var_ = new Set(liste.map((x) => A(x.stokKodu)));
+  /* Yalniz HB'deki ilanin adi: Sepette365 katalogunda model = stok kodu BIREBIR ise. */
+  const ad = new Map((adlar ?? []).filter((r) => r.model).map((r) => [uaKod(r.model), r]));
   for (const [k, v] of hb) {
-    if (!var_.has(k)) liste.push({ ad: "Hepsiburada ilanı " + v.sku, stokKodu: v.sku, barkod: "", satista: false, yalnizHb: true });
+    if (var_.has(k)) continue;
+    const x = ad.get(uaKod(v.sku));
+    liste.push({ ad: x?.ad ?? "Hepsiburada ilanı " + v.sku, stokKodu: v.sku, barkod: "", ...(x ? { sepetBarkod: x.barkod } : {}), satista: false, yalnizHb: true });
   }
   return liste;
 }
 
 function urunRaporu(soru, { katalog, ek }, arama, simdi) {
-  const hbIlan = hbHaritasi(ek), senaryo = soruFiyati(soru);
+  const A = kodKurali(katalog, ek), hbIlan = hbHaritasi(ek, A), senaryo = soruFiyati(soru);
   const sirali = [...arama.liste].sort((a, b) => b.satista - a.satista);
   const katalogZamani = katalog?.baslangic ?? katalog?.zaman;
   if (sirali.length > AZAMI_URUN) {
@@ -207,7 +218,7 @@ function urunRaporu(soru, { katalog, ek }, arama, simdi) {
     else if (tyFiyat == null) satirlar.push("Trendyol: satışta aktif ilan yok" + (tyOran ? " · komisyon %" + tyOran : "") + ".");
     else if (!tyOran) satirlar.push("Trendyol: fiyat " + tl(tyFiyat) + " · komisyon oranı yok, hesaplanmadı.");
     else { const h = komisyonHesabi(tyFiyat, tyOran); satirlar.push("Trendyol: " + tl(tyFiyat) + " − %" + String(tyOran).replace(".", ",") + " (" + tl(h.komisyon) + ") = " + tl(h.kalan)); }
-    const o = hbIlan.get(uaNorm(x.stokKodu));
+    const o = hbIlan.get(A(x.stokKodu));
     const hbFiyat = senaryo ?? (o?.fiyat > 0 ? o.fiyat : null);
     if (!ek?.hb) satirlar.push("Hepsiburada: ilan verisi mobile henüz aktarılmadı.");
     else if (!o && !senaryo) satirlar.push("Hepsiburada: bu stok koduyla satışta ilan yok.");
@@ -228,7 +239,7 @@ export function urunSatirlari(ek) {
     for (const x of bolum.slice(2).split(";")) {
       if (!x) continue;
       const [kod, gun, adet, brut, b] = x.split(",");
-      s[k].push({ kod, gun, adet: Number(adet), brut: Number(brut), ...(k === "T" ? { coklu: b === "1" } : { talep: b === "1" }) });
+      s[k].push({ kod, gun, adet: Number(adet), brut: Number(brut), ...(k === "T" ? { coklu: b === "1" } : { talep: (Number(b) & 1) === 1, coklu: (Number(b) & 2) === 2 }) });
     }
   }
   return s;
@@ -267,8 +278,10 @@ export async function bekobotCevapla(soru, veri, { simdi = Date.now() } = {}) {
   const secim = ORNEKLER.map((x) => ({ ad: x, soru: x }));
   if (uaNorm(metin).length < 2) return { baslik: "Ne öğrenmek istersiniz?", satirlar: [], secenekler: secim, kaynaklar: [] };
   const duz = uaKatla(metin);
-  const liste = urunListesi(veri.katalog, hbHaritasi(veri.ek));
+  const A = kodKurali(veri.katalog, veri.ek);
+  const liste = urunListesi(veri.katalog, hbHaritasi(veri.ek, A), A, veri.sepetUrunler);
   const arama = uaUrunAra(liste, metin);
+  const secilen = uaKodSec(arama.liste, metin);
   const niyet = uaKomisyonNiyeti(metin), rapor = uaRaporSorusu(metin);
   const satisSorusu = /satis|ciro|sattik|sattim|siparis|komisyon (toplam|ne kadar odedik)/.test(duz);
   const sistem = /otur|giris|baglanti|\bapi\b|\bxml\b|kopru|senkron|guncel|yenilen|hata|ariza|calism|gelmi|gorunm|sistem|neden|taze|okunm/.test(duz);
@@ -276,7 +289,11 @@ export async function bekobotCevapla(soru, veri, { simdi = Date.now() } = {}) {
   const sepet = /\bxml\b|sepette ?365|sepette365/.test(duz);
   if (sepet) return sepetRaporu(veri.sepet, simdi);
   if (uaSatisNiyeti(metin)) { const s = modelSatisRaporu(metin, veri, liste, simdi); if (s) return s; }
-  if (arama.liste.length && (arama.kodlu || (niyet && !rapor))) return urunRaporu(metin, veri, arama, simdi);
+  if (arama.liste.length && (arama.kodlu || (niyet && !rapor))) {
+    if (secilen.belirsiz) return { baslik: "Kod belirsiz", satirlar: ["Birden çok farklı kod bu yazıma uyuyor. Kodu birebir yazın; hesap yapılmadı."],
+      secenekler: secilen.belirsiz.map((k) => ({ ad: k, soru: k + " komisyon sonrası" })), kaynaklar: [] };
+    return urunRaporu(metin, veri, { ...arama, liste: secilen.liste }, simdi);
+  }
   if (sistem) return sistemRaporu(veri, simdi);
   if (satisSorusu) {
     const d = donemler(bugunIst(simdi));

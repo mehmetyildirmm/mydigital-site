@@ -92,10 +92,15 @@ for g in sorted(ars):
     if son[r["no"]][1] in DIS: continue
     c=1 if num((oran.get(r["no"]) or {}).get("kalem"))>1 else 0
     x=UT.setdefault((g,kodu(r),c),[0,0]); x[0]+=num(r.get("adet")); x[1]+=num(r.get("brut"))
+def kalemler(r):
+  # masaustu uaHbKalemleri ile ayni kural; bayrak: 1 iade/talep, 2 kalem ayrintisi yok
+  if r.get("kalemler"): return [(k.get("kod"),num(k.get("adet")),num(k.get("brut")),1 if k.get("talep") else 0) for k in r["kalemler"]]
+  return [(r.get("kod"),num(r.get("adet")),r["indirimli"]+r["indirim"],(1 if r.get("talep") else 0)+(0 if r.get("adet")==1 else 2))]
 for r in (hb or {}).get("siparisler") or []:
-  k=str(r.get("kod") or "")
-  if not re.fullmatch(r"[0-9A-Za-z_.\-]{1,40}",k): k="bilinmiyor"
-  x=UH.setdefault((r["gun"],k,1 if r.get("talep") else 0),[0,0]); x[0]+=num(r.get("adet")); x[1]+=r["indirimli"]+r["indirim"]
+  for kod,adet,brut,b in kalemler(r):
+    k=str(kod or "")
+    if not re.fullmatch(r"[0-9A-Za-z_.\-]{1,40}",k): k="bilinmiyor"
+    x=UH.setdefault((r["gun"],k,b),[0,0]); x[0]+=adet; x[1]+=brut
 if UT or UH:
   gunler=sorted({k[0] for k in UT}|{k[0] for k in UH}); i=0
   while True:

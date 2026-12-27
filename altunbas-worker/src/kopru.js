@@ -108,7 +108,7 @@ export const EK_AZAMI_BAYT = 12 * 1024;
 const EK_BICIM = {
   hb: /^([0-9A-Za-z_.\-]{1,40}:(\d{1,2}(\.\d{1,2})?)?:\d+(\.\d{1,2})?(:\d+(\.\d{1,2})?:\d{4}-\d\d-\d\d)?(;|$))*$/,
   satis: /^T:(\d{4}-\d\d-\d\d(,\d+(\.\d{1,2})?){14}(;|(?=\|)))*\|H:(\d{4}-\d\d-\d\d(,\d+(\.\d{1,2})?){8}(;|$))*$/,
-  urun: /^T:([0-9A-Za-z_.\-]{1,40},\d{4}-\d\d-\d\d,\d+,\d+(\.\d{1,2})?,[01](;|(?=\|)))*\|H:([0-9A-Za-z_.\-]{1,40},\d{4}-\d\d-\d\d,\d+,\d+(\.\d{1,2})?,[01](;|$))*$/,
+  urun: /^T:([0-9A-Za-z_.\-]{1,40},\d{4}-\d\d-\d\d,\d+,\d+(\.\d{1,2})?,[01](;|(?=\|)))*\|H:([0-9A-Za-z_.\-]{1,40},\d{4}-\d\d-\d\d,\d+,\d+(\.\d{1,2})?,[0-3](;|$))*$/,
 };
 const EK_ALANLAR = { urun: ["veri", "ozet", "bas", "tyBas", "tyBit", "hbBas", "hbBit", "tyOkunma", "hbOkunma"], hb: ["veri", "ozet", "okunma", "komisyonOkunma"], satis: ["veri", "ozet", "tyOkunma", "hbOkunma", "hbBas", "hbBit"],
   oturum: ["durum", "olcum", "tarayici", "icDurum", "icOlcum"] };

@@ -7,6 +7,30 @@ export function uaKatla(x) {
     .replace(/â/g, "a");
 }
 export function uaNorm(x) { return uaKatla(x).replace(/[^a-z0-9]/g, ""); }
+/* Kod kimligi: orijinal yazim korunur (yalniz bosluk ve buyuk/kucuk harf farki yok sayilir).
+ * Iki FARKLI kod ayni sadelestirilmis hale iniyorsa (AB-123 / AB123) yalniz birebir eslesir. */
+export function uaKod(x) { return String(x ?? "").trim().toUpperCase(); }
+export function uaKodAnahtari(kodlar) {
+  const sahip = new Map();
+  for (const x of kodlar || []) {
+    const n = uaNorm(x);
+    if (n) sahip.set(n, (sahip.get(n) || new Set()).add(uaKod(x)));
+  }
+  return (x) => { const n = uaNorm(x); return sahip.get(n)?.size > 1 ? uaKod(x) : n; };
+}
+/* Hesaptan once: soruda birebir yazilan kod onceliklidir; yazilmadiysa ve aday kodlar
+ * yalniz noktalama ile ayrisiyorsa belirsizdir, hesap yapilmaz. */
+export function uaKodSec(liste, soru) {
+  const yazilan = new Set(String(soru ?? "").split(/\s+/).map((t) => uaKod(t.replace(/^[("“]+|[)"”?!,;:.]+$|['’].*$/g, ""))).filter(Boolean));
+  const kimlik = (r) => [r.stokKodu, r.hbSku, r.barkod].map(uaKod).filter(Boolean);
+  const tam = liste.filter((r) => kimlik(r).some((k) => yazilan.has(k)));
+  const gruplar = new Map();
+  for (const r of liste) for (const k of kimlik(r)) { const n = uaNorm(k); gruplar.set(n, (gruplar.get(n) || new Set()).add(k)); }
+  const cakisan = [...gruplar.values()].filter((s) => s.size > 1);
+  if (!cakisan.length) return { liste, belirsiz: null };
+  if (tam.length) return { liste: tam, belirsiz: null };
+  return { liste: [], belirsiz: [...cakisan[0]] };
+}
 function uaKelimeler(x) { return uaKatla(x).split(/[^a-z0-9]+/).filter(Boolean); }
 
 /* Soru dolgusu: urun aramasinda dikkate alinmaz (katlanmis bicim). */
@@ -82,7 +106,12 @@ export function uaUrunAra(liste, soru) {
     for (let i = 0; i + n <= w.length; i++) {
       const parca = w.slice(i, i + n), k = parca.join("");
       if (k.length < 5 || UA_DOLGU.has(k)) continue;
-      const tam = dizin.filter((x) => x.alan.includes(k));
+      let tam = dizin.filter((x) => x.alan.includes(k));
+      /* Yalniz "model" alani tuttuysa ayni modeli adinda tasiyan urunler de gelir (tekil urun / set). */
+      if (tam.length && !tam.some((x) => [x.r.barkod, x.r.stokKodu, x.r.hbSku].some((a) => uaNorm(a) === k))) {
+        tam = dizin.filter((x) => tam.includes(x) || x.kodlar.has(k));
+        tam.sort((a, b) => /\bset/.test(uaKatla(a.r.ad)) - /\bset/.test(uaKatla(b.r.ad)));
+      }
       if (tam.length) return { liste: daralt(tam, parca).map((x) => x.r), tur: "kod", kodlu: true, anahtar: k, oneriler: [] };
     }
   }
@@ -150,6 +179,12 @@ const uaTL = (v) => Number(v).toLocaleString("tr-TR", { minimumFractionDigits: 2
 /* urunler: katalog. ty: [{gun,kod,ad,adet,brut,haric,coklu}] hb: [{gun,kod,adet,brut,talep}]
  * kapsam: {ty:{bas,bit,not}|null, hb:{bas,bit}|null}. Soruda urun kodu yoksa null doner.
  * Kayit bulunamamasi HICBIR ZAMAN 0 satis olarak yazilmaz. */
+/* HB arsiv satiri -> kalem satirlari. Kalem ayrintisi yoksa yalniz adet=1 siparis tek urune
+ * yazilir; cok adetli eski satir tahmin edilmez (coklu). */
+export function uaHbKalemleri(r) {
+  if (Array.isArray(r.kalemler) && r.kalemler.length) return r.kalemler.map((k) => ({ gun: r.gun, kod: String(k.kod || ""), adet: Number(k.adet) || 0, brut: Number(k.brut) || 0, talep: !!k.talep, coklu: false }));
+  return [{ gun: r.gun, kod: String(r.kod || ""), adet: Number(r.adet) || 0, brut: (Number(r.indirimli) || 0) + (Number(r.indirim) || 0), talep: !!r.talep, coklu: Number(r.adet) !== 1 }];
+}
 export function uaModelSatis({ soru, urunler, ty, hb, kapsam, bugun }) {
   const kayitUrun = new Map();
   for (const r of ty || []) if (r.ad || r.kod) kayitUrun.set("ty|" + r.ad + "|" + r.kod, { ad: r.ad || "", barkod: r.kod, kayit: true });
@@ -162,14 +197,18 @@ export function uaModelSatis({ soru, urunler, ty, hb, kapsam, bugun }) {
   const kod = String(arama.anahtar).toLocaleUpperCase("tr-TR"), donem = uaDonemSec(soru, bugun);
   if (donem && donem.desteksiz) return { baslik: "Satış: " + kod, satirlar: ["Bu tarih ifadesi model sorgusunda seçilemiyor. “bugün”, “dün”, “bu hafta”, “bu ay”, “geçen ay”, “son 30 gün” ya da ay adı yazın; dönem yazmazsanız tüm arşiv taranır."] };
   if (!arama.liste.length) return { baslik: "Ürün bulunamadı: " + kod, satirlar: ["Katalogda ve satış arşivinde bu kod yok. Bu, 0 satış demek değildir. Stok kodu veya barkod deneyin."] };
+  const secim = uaKodSec(arama.liste, soru);
+  if (secim.belirsiz) return { baslik: "Kod belirsiz: " + kod, satirlar: ["Birden çok farklı kod bu yazıma uyuyor: " + secim.belirsiz.join(", ") + ". Kodu birebir yazın; hesap yapılmadı."] };
+  const A = uaKodAnahtari(hepsi.flatMap((x) => [x.stokKodu, x.hbSku, x.barkod]));
   /* Tam stok kodu/barkod yazildiysa yalniz o urun; model yazildiysa o modeli tasiyan TUM urunler ayri ayri. */
-  const tam = hepsi.filter((x) => [x.barkod, x.stokKodu, x.hbSku].some((a) => uaNorm(a) === arama.anahtar));
+  let tam = hepsi.filter((x) => [x.barkod, x.stokKodu, x.hbSku].some((a) => uaNorm(a) === arama.anahtar));
+  if (tam.length) tam = uaKodSec(tam, soru).liste;
   const adaylar = tam.length ? tam : hepsi.filter((x) => uaKodlar(x).has(arama.anahtar));
   const gruplar = [];
   for (const x of adaylar.length ? adaylar : arama.liste) {
     const g = { K: new Set(), adlar: new Set(), urun: x.kayit || x.yalnizHb ? [] : [x], kayitAd: x.ad || "", kod: x.stokKodu || x.barkod };
-    for (const a of [x.barkod, x.stokKodu, x.hbSku]) { const n = uaNorm(a); if (n.length >= 5) g.K.add(n); }
-    for (const m of String(x.ad ?? "").match(/\b\d{8,13}\b/g) || []) g.K.add(m);
+    for (const a of [x.barkod, x.stokKodu, x.hbSku]) if (uaNorm(a).length >= 5) g.K.add(A(a));
+    for (const m of String(x.ad ?? "").match(/\b\d{8,13}\b/g) || []) g.K.add(A(m));
     if (x.kayit && x.ad) g.adlar.add(x.ad);
     for (let i = gruplar.length - 1; i >= 0; i--) {
       const o = gruplar[i];
@@ -186,7 +225,7 @@ export function uaModelSatis({ soru, urunler, ty, hb, kapsam, bugun }) {
   const satirlar = [];
   const kanal = (g, ad, rows, kap) => {
     if (!kap || !kap.bas) return satirlar.push(ad + ": satış arşivi yok. Bu, 0 satış demek değildir.");
-    const uyar = (r) => g.K.has(uaNorm(r.kod)) || (!!r.ad && (g.adlar.has(r.ad) || (String(r.ad).match(/\b\d{8,13}\b/g) || []).some((m) => g.K.has(m))));
+    const uyar = (r) => g.K.has(A(r.kod)) || (!!r.ad && (g.adlar.has(r.ad) || (String(r.ad).match(/\b\d{8,13}\b/g) || []).some((m) => g.K.has(m))));
     const l = (rows || []).filter((r) => icinde(r) && uyar(r)), say = l.filter((r) => !r.haric && !r.coklu);
     const top = (f) => say.reduce((t, r) => t + (Number(r[f]) || 0), 0);
     if (say.length) satirlar.push(ad + ": " + top("adet") + " adet · " + uaTL(top("brut")) + " brüt ciro");
@@ -205,6 +244,8 @@ export function uaModelSatis({ soru, urunler, ty, hb, kapsam, bugun }) {
   const kap = (ad, k) => k && k.bas ? ad + " " + uaYaz(k.bas) + "–" + uaYaz(k.bit) + (k.not ? " (" + k.not + ")" : "") : ad + " yok";
   satirlar.push("Arşiv kapsamı: " + kap("Trendyol", kapsam.ty) + " · " + kap("Hepsiburada", kapsam.hb) + ". Daha eski satışlar arşivde yok; iki kanal toplanmadı.");
   if (donem && [kapsam.ty, kapsam.hb].some((k) => k && k.bas && (donem.bas < k.bas || donem.bit > k.bit))) satirlar.push("⚠ KISMİ: seçilen dönem arşiv kapsamını aşıyor.");
-  satirlar.push("Hepsiburada’da iptaller kaynakta yoktur ve çok kalemli siparişte yalnız ilk kalemin kodu tutulur. Brüt ciro net kâr değildir.");
+  const ayrilamayan = (hb || []).filter((r) => r.coklu && icinde(r)).length;
+  if (ayrilamayan) satirlar.push("⚠ Hepsiburada: kalem ayrıntısı olmayan " + ayrilamayan + " çok adetli sipariş hiçbir modele yazılmadı.");
+  satirlar.push("Hepsiburada’da paketlenmeden iptal edilen siparişler kaynakta görünmez. Brüt ciro net kâr değildir.");
   return { baslik: "Satış: " + kod + " · " + (donem ? donem.ad + " (" + uaYaz(donem.bas) + (donem.bas === donem.bit ? "" : "–" + uaYaz(donem.bit)) + ")" : "tüm arşiv"), satirlar };
 }
