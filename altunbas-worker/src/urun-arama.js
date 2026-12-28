@@ -158,7 +158,17 @@ const uaYaz = (g) => g.slice(8, 10) + "." + g.slice(5, 7);
 export function uaDonemSec(soru, bugun) {
   const s = uaKatla(soru), ay = bugun.slice(0, 8) + "01", hafta = uaGun(bugun, -((new Date(bugun + "T00:00:00Z").getUTCDay() + 6) % 7));
   const d = (ad, bas, bit) => ({ ad, bas, bit });
-  if (/\b\d{1,2}[./]\d{1,2}([./]\d{2,4})?\b|gecen yil|yilbasi|\b20\d\d\b/.test(s)) return { desteksiz: true };
+  const tarihler = [...s.matchAll(/\b(\d{1,2})[./](\d{1,2})(?:[./](\d{4}))?\b/g)];
+  if (tarihler.length) {
+    if (tarihler.length !== 1) return { desteksiz: true };
+    const [, gun, ayNo, yil] = tarihler[0];
+    let g = (yil || bugun.slice(0, 4)) + "-" + ayNo.padStart(2, "0") + "-" + gun.padStart(2, "0");
+    if (!yil && g > bugun) g = (Number(bugun.slice(0, 4)) - 1) + g.slice(4);
+    const t = Date.parse(g + "T00:00:00Z");
+    if (!Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== g || g > bugun) return { desteksiz: true };
+    return d(gun.padStart(2, "0") + "." + ayNo.padStart(2, "0") + "." + g.slice(0, 4), g, g);
+  }
+  if (/gecen yil|yilbasi|\b20\d\d\b/.test(s)) return { desteksiz: true };
   const n = s.match(/son (\d{1,3}) gun/);
   if (n) return d("son " + n[1] + " gün", uaGun(bugun, 1 - Number(n[1])), bugun);
   if (/\bbugun/.test(s)) return d("bugün", bugun, bugun);
@@ -191,7 +201,7 @@ export function uaModelSatis({ soru, urunler, ty, hb, kapsam, bugun }) {
   for (const r of hb || []) if (r.kod) kayitUrun.set("hb|" + r.kod, { ad: "", stokKodu: r.kod, kayit: true });
   const hepsi = [...(urunler || []), ...kayitUrun.values()];
   /* Satis ve donem sozcukleri urun koduna karismasin ("... satis adedi"). */
-  const sorgu = uaKatla(soru).replace(/son \d+ gun|\b(satis\w*|satti\w*|satil\w*|adet\w*|adedi|ciro\w*|kac|tane|toplam\w*|bugun\w*|dun|dunku|gecen|hafta\w*|aylik|ay|yil|gun|ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik)\b/g, " ");
+  const sorgu = uaKatla(soru).replace(/\b\d{1,2}[./]\d{1,2}(?:[./]\d{4})?\b/g, " ").replace(/son \d+ gun|\b(satis\w*|satti\w*|satil\w*|adet\w*|adedi|ciro\w*|kac|tane|toplam\w*|bugun\w*|dun|dunku|gecen|hafta\w*|aylik|ay|yil|gun|ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik)\b/g, " ");
   const arama = uaUrunAra(hepsi, sorgu);
   if (!arama.kodlu) return null;
   const kod = String(arama.anahtar).toLocaleUpperCase("tr-TR"), donem = uaDonemSec(soru, bugun);
