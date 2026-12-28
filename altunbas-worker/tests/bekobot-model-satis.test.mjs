@@ -44,7 +44,8 @@ test("tam kod, barkod, donem ve bilinmeyen kod", async () => {
   assert.match((await sor("9250000241 bugün kaç sattık")).m, /Trendyol: sayılabilen satış kaydı bulunamadı/);
   assert.match((await sor("XYZ 99999 kaç adet sattık")).baslik, /Ürün bulunamadı/);
   assert.deepEqual(uaDonemSec("son 7 gün", "2026-12-26"), { ad: "son 7 gün", bas: "2026-12-20", bit: "2026-12-26" });
-  assert.equal(uaDonemSec("12.12 satışı", "2026-12-26").desteksiz, true);
+  assert.equal(uaDonemSec("12.12 satışı", "2026-12-26").bas, "2026-12-12");
+  assert.equal(uaDonemSec("31.04 satışı", "2026-12-26").desteksiz, true);
 });
 
 test("veri aktarilmamissa acikca soylenir; komisyon ve genel satis yolu korunur", async () => {
