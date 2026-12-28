@@ -63,7 +63,7 @@ function uaSorguKelimeleri(soru) {
  * parcalar ("BM 4144" -> bm4144, "960310 G" -> 960310g ve 960310). */
 function uaKodlar(r) {
   const k = new Set();
-  for (const a of [r.model, r.stokKodu, r.barkod, r.hbSku]) { const n = uaNorm(a); if (n) k.add(n); }
+  for (const a of [r.model, r.stokKodu, r.barkod, r.hbSku, r.sepetBarkod]) { const n = uaNorm(a); if (n) k.add(n); }
   for (const metin of [r.ad, r.model]) {
     const w = uaKelimeler(metin);
     for (let i = 0; i < w.length; i++) {

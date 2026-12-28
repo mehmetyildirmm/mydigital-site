@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { soruFiyati, oturumKarti, hbDonem, gunDokumu, satisRaporu, bekobotCevapla } from '../src/bekobot-mobil.js';
 const now=Date.parse('2026-12-28T09:00:00Z');
 const rows=Array.from({length:90},(_,i)=>new Date(Date.parse('2026-09-29T00:00:00Z')+i*86400000).toISOString().slice(0,10));
@@ -10,3 +11,12 @@ test('90 gün içinde 62 günlük aktarım kısmi',()=>{const s=hbDonem(ek,rows[
 test('aktarılmayan günler sıfır değil',()=>{assert.equal(gunDokumu(ek,rows[0],rows[27],'2026-12-28').every(x=>x.hb===null),true);assert.equal(hbDonem(ek,rows[0],rows[27]).yok,true)});
 test('sınırdan az kayıt varsa eski kapalı boş gün sıfır',()=>{const mini={satis:{...ek.satis,veri:'H:'+rows.at(-1)+',100,100,1,1,0,0,9,0'}};assert.match(gunDokumu(mini,rows[0],rows[0],'2026-12-28')[0].hb,/0,00/);});
 for(const [q,label] of [['dün satış','Dün (27.12)'],['geçen hafta ciro','Geçen hafta (21.12–27.12)'],['geçen ay satış','Geçen ay (01.11–30.11)'],['son 14 gün ciro','Son 14 gün (15.12–28.12)'],['23.12 satış','23.12.2026 (23.12)']])test('tarih '+q,async()=>assert.equal((await bekobotCevapla(q,{ek},{simdi:now})).baslik,label));
+
+const oz = (s) => createHash('sha256').update(s).digest('hex').slice(0, 16);
+const hbVeri = '7630910277:12:31280.48:30342.07:2026-12-31;HBONLY0001:10:1000:900:2026-12-01;8919661200:12:6399:6399:2026-12-31';
+const urunEk = { hb: { veri: hbVeri, ozet: oz(hbVeri), okunma: '2026-12-28T08:00:00Z', komisyonOkunma: '2026-12-28T08:00:00Z' } };
+const sepet = [{ model: '8919661200', ad: 'Sepet Ürünü X', barkod: '8690000000017' }];
+const sorHb = async (q) => (await bekobotCevapla(q, { katalog: { surum: 2, zaman: '2026-12-28T08:00:00Z', urun: {} }, ek: urunEk, sepetUrunler: sepet }, { simdi: now })).satirlar.join('\n');
+test('aktif kampanya fiyatı gösterilir, komisyon ilan fiyatından', async () => { const m = await sorHb('7630910277 komisyon'); assert.match(m, /31\.280,48 ₺ − %12/); assert.match(m, /kampanya fiyatı: 30\.342,07 ₺ \(31\.12 sonuna kadar\)/); });
+test('süresi geçen kampanya gösterilmez', async () => assert.doesNotMatch(await sorHb('HBONLY0001 komisyon'), /kampanya fiyatı/));
+test('yalnız HB ürünü Sepette365 barkoduyla bulunur', async () => { const m = await sorHb('8690000000017 komisyon'); assert.match(m, /Sepet Ürünü X|6\.399,00/); assert.doesNotMatch(m, /bulunamad/i); });

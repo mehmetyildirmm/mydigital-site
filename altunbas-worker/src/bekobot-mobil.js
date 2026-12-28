@@ -11,7 +11,7 @@ const zaman = (z) => {
   const t = Date.parse(z ?? "");
   return Number.isFinite(t) ? new Date(t).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "bilinmiyor";
 };
-const yasli = (z, saat, simdi) => { const fark = simdi - Date.parse(z ?? ""); return !(fark >= 0 && fark <= saat * SAAT); };
+const yasli = (z, saat, simdi) => { const fark = simdi - Date.parse(z ?? ""); return !(fark >= -5 * 60_000 && fark <= saat * SAAT); /* 5 dk saat kaymasi payi */ };
 const kaynak = (ad, z, saat, simdi) => ({ ad, zaman: zaman(z), eski: yasli(z, saat, simdi) });
 const bugunIst = (simdi) => new Date(simdi + 3 * SAAT).toISOString().slice(0, 10);
 const gunEkle = (g, n) => new Date(Date.parse(g + "T00:00:00Z") + n * 24 * SAAT).toISOString().slice(0, 10);
@@ -236,7 +236,8 @@ function urunRaporu(soru, { katalog, ek }, arama, simdi) {
     else if (!o && !senaryo) satirlar.push("Hepsiburada: bu stok koduyla satışta ilan yok.");
     else if (hbFiyat == null || !o?.oran) satirlar.push("Hepsiburada: " + (hbFiyat == null ? "satışta ilan yok" : "fiyat " + tl(hbFiyat) + " · komisyon oranı yok, hesaplanmadı") + ".");
     else { const h = komisyonHesabi(hbFiyat, o.oran); satirlar.push("Hepsiburada: " + tl(hbFiyat) + " − %" + String(o.oran).replace(".", ",") + " (" + tl(h.komisyon) + ", KDV hariç) = " + tl(h.kalan)); }
-    if (!senaryo && o?.kampanya) satirlar.push("Hepsiburada kampanya fiyatı: " + tl(o.kampanya) + (o.kampanyaBit >= bugunIst(simdi) ? " (" + gunYaz(o.kampanyaBit) + "'e kadar)" : " (süresi geçmiş)"));
+    /* Yalniz suren ve ilan fiyatinin altindaki kampanya; komisyon ilan fiyatindan hesaplanir (masaustu ile ayni). */
+    if (!senaryo && o?.kampanya && o.kampanya < o.fiyat && o.kampanyaBit >= bugunIst(simdi)) satirlar.push("Hepsiburada kampanya fiyatı: " + tl(o.kampanya) + " (" + gunYaz(o.kampanyaBit) + " sonuna kadar) · yukarıdaki komisyon ilan fiyatından");
   }
   satirlar.push((senaryo ? "Senaryo fiyatı kullanıldı. " : "") + "Komisyon sonrası tutar hesaba yatacak net para değildir: kargo, hizmet bedeli, stopaj, kampanya katkısı ve iadeler veride yok.");
   return { baslik: "Fiyat ve komisyon", satirlar, kaynaklar };
