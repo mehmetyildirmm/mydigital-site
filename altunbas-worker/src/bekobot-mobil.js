@@ -1,7 +1,7 @@
 /* Mobil BekoBot: kural tabanli sohbet. Salt okunur; yapay zeka cagrisi yoktur.
  * Girdi: kayitli Trendyol katalogu, koprunun "ek" paketi (HB ilanlari,
  * HB satici oturumu, gunluk satislar) ve panel ozeti. Hesap ve arama masaustu ile ayni modullerdir. */
-import { uaKatla, uaNorm, uaUrunAra, uaKomisyonNiyeti, uaRaporSorusu, uaSatisNiyeti, uaModelSatis, uaKod, uaKodAnahtari, uaKodSec } from "./urun-arama.js";
+import { uaKatla, uaNorm, uaUrunAra, uaKomisyonNiyeti, uaRaporSorusu, uaSatisNiyeti, uaModelSatis, uaDonemSec, uaKod, uaKodAnahtari, uaKodSec } from "./urun-arama.js";
 import { komisyonHesabi } from "./mobililan.js";
 
 const SAAT = 3600_000;
@@ -11,7 +11,7 @@ const zaman = (z) => {
   const t = Date.parse(z ?? "");
   return Number.isFinite(t) ? new Date(t).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "bilinmiyor";
 };
-const yasli = (z, saat, simdi) => !(simdi - Date.parse(z ?? "") <= saat * SAAT);
+const yasli = (z, saat, simdi) => { const fark = simdi - Date.parse(z ?? ""); return !(fark >= 0 && fark <= saat * SAAT); };
 const kaynak = (ad, z, saat, simdi) => ({ ad, zaman: zaman(z), eski: yasli(z, saat, simdi) });
 const bugunIst = (simdi) => new Date(simdi + 3 * SAAT).toISOString().slice(0, 10);
 const gunEkle = (g, n) => new Date(Date.parse(g + "T00:00:00Z") + n * 24 * SAAT).toISOString().slice(0, 10);
@@ -59,11 +59,21 @@ export function tyDonem(ek, bas, bit, bugun) {
 }
 
 /* Hepsiburada: [brut,tutar,siparis,adet,talepN,talepTL,komisyon,komisyonYok] */
+/* Eski köprü en fazla 62 satış günü aktarır. Sınır doluysa daha eski
+ * günlerin sıfır olduğunu varsayma; kapsama muhafazakâr alt sınır koy. */
+function hbKapsamBas(ek, satirlar) {
+  const k = ek?.satis;
+  if (!k?.hbBas) return null;
+  const tarihler = [...new Set(satirlar.map(x => x.gun))].sort();
+  const aktarimBas = tarihler.length >= 62 ? tarihler[0] : k.hbBas;
+  return aktarimBas > k.hbBas ? aktarimBas : k.hbBas;
+}
 export function hbDonem(ek, bas, bit) {
-  const k = ek?.satis, a0 = k?.hbBas && bas < k.hbBas ? k.hbBas : bas, z0 = k?.hbBit && bit > k.hbBit ? k.hbBit : bit;
-  const s = { yok: !k?.hbBas || a0 > z0, a: a0, z: z0, tam: a0 === bas && z0 === bit, brut: 0, tutar: 0, siparis: 0, adet: 0, talep: 0, talepTutar: 0, komisyon: 0, komisyonYok: 0 };
+  const satirlar = satisSatirlari(ek).H;
+  const k = ek?.satis, kapsamBas = hbKapsamBas(ek, satirlar), a0 = kapsamBas && bas < kapsamBas ? kapsamBas : bas, z0 = k?.hbBit && bit > k.hbBit ? k.hbBit : bit;
+  const s = { yok: !k?.hbBas || !k?.hbBit || a0 > z0, a: a0, z: z0, tam: a0 === bas && z0 === bit, brut: 0, tutar: 0, siparis: 0, adet: 0, talep: 0, talepTutar: 0, komisyon: 0, komisyonYok: 0 };
   if (s.yok) return s;
-  for (const x of satisSatirlari(ek).H) {
+  for (const x of satirlar) {
     if (x.gun < a0 || x.gun > z0) continue;
     const a = x.a;
     s.brut += a[0]; s.tutar += a[1]; s.siparis += a[2]; s.adet += a[3];
@@ -100,7 +110,7 @@ export function satisRaporu(ek, bas, bit, ad, simdi) {
     if (t.okunan < t.gunSayisi) satirlar.push("⚠ Trendyol KISMİ: " + t.okunan + "/" + t.gunSayisi + " gün tam; toplam değildir.");
   }
   if (h.yok) satirlar.push("Hepsiburada: veri yok (0 satış demek değildir).");
-  else if (h.olculemedi) satirlar.push("Hepsiburada: ölçülen sipariş yok (gün kapanmadan okundu; 0 satış demek değildir).");
+  else if (h.olculemedi) satirlar.push("Hepsiburada: ölçülen sipariş yok (gün kapanmadan okundu; 0 satış demek değildir)." + (h.tam ? "" : " KISMİ: yalnız " + gunYaz(h.a) + "–" + gunYaz(h.z) + " okundu."));
   else {
     satirlar.push("Hepsiburada: " + tl(h.brut) + " brüt · indirim sonrası " + tl(h.tutar) + " · " + h.siparis + " sipariş, " + h.adet + " adet");
     satirlar.push("Hepsiburada komisyon (API): " + tl(h.komisyon) + (h.komisyonYok ? " · " + h.komisyonYok + " siparişte yok" : "") + (h.talep ? " · dahil, iade/talep açılmış " + h.talep + " (" + tl(h.talepTutar) + ")" : ""));
@@ -115,9 +125,9 @@ export function satisRaporu(ek, bas, bit, ad, simdi) {
 /* Gun dokumu: veri olmayan gun null (0 satis degil). */
 export function gunDokumu(ek, bas, bit, bugun) {
   const s = satisSatirlari(ek), ty = new Map(s.T.map((x) => [x.gun, x.a])), hb = new Map(s.H.map((x) => [x.gun, x.a]));
-  const k = ek?.satis, sonuc = [];
+  const k = ek?.satis, kapsamBas = hbKapsamBas(ek, s.H), sonuc = [];
   for (let g = bit; g >= bas; g = gunEkle(g, -1)) {
-    const t = ty.get(g), okundu = k?.hbBas && g >= k.hbBas && g <= k.hbBit;
+    const t = ty.get(g), okundu = kapsamBas && g >= kapsamBas && g <= k.hbBit;
     const kapandi = okundu && g < hbOkumaGunu(k);
     sonuc.push({ gun: gunYaz(g), ty: t ? tl(t[0]) + (t[12] === 1 && (g >= bugun || t[13] === 1) ? "" : " (gün kapanmadı)") : null, hb: okundu && hb.has(g) ? tl(hb.get(g)[0]) : kapandi ? tl(0) : null });
   }
@@ -145,7 +155,7 @@ export function oturumKarti(ek, simdi = Date.now()) {
   if (!o) return { deger: "bilinmiyor", satirlar: ["Oturum ölçümü mobile henüz aktarılmadı."] };
   const kapali = /oturum-kapali|erisilemedi/.test(o.durum);
   const taze = !yasli(o.olcum, 1.5, simdi);
-  const deger = kapali ? "kapalı" : o.durum === "erisildi" && taze ? "açık" : "bilinmiyor";
+  const deger = !taze ? "bilinmiyor" : kapali ? "kapalı" : o.durum === "erisildi" ? "açık" : "bilinmiyor";
   const satirlar = ["Son ölçüm: " + zaman(o.olcum) + (o.tarayici ? " (" + o.tarayici + ")" : "") + (taze ? "" : " · eski, güncel durum sayılmaz")];
   if (o.tarayici === "Chrome" && o.icDurum) satirlar.push("Uygulama içi tarayıcı: " + (o.icDurum === "kapali" ? "KAPALI" : "açık") + " (" + zaman(o.icOlcum) + ")");
   satirlar.push("API'nin çalışması satıcı oturumundan ayrıdır. Bu ekran tarayıcıyı kontrol etmez.");
@@ -171,10 +181,12 @@ export function soruFiyati(soru) {
   const s = String(soru).toLocaleLowerCase("tr-TR");
   let m = s.match(/(\d+(?:,\d+)?)\s*bin(?![a-zçğıöşü])/);
   if (m) return Number(m[1].replace(",", ".")) * 1000;
-  const n = "(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2})?|\\d+(?:,\\d{1,2})?)";
-  m = s.match(new RegExp("₺\\s*" + n)) || s.match(new RegExp(n + "\\s*(?:tl|₺|lira)(?![a-zçğıöşü])")) || s.match(new RegExp(n + "\\s*['’](?:ye|ya|e|a|den|dan)\\b"));
+  const n = "((?:\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2})?|\\d+(?:[,.]\\d{1,2})?))";
+  const once = "(?<![\\d.,])";
+  m = s.match(new RegExp("₺\\s*" + n + "(?![\\d.,])")) || s.match(new RegExp(once + n + "\\s*(?:tl|₺|lira)(?![a-zçğıöşü])")) || s.match(new RegExp(once + n + "\\s*['’](?:ye|ya|e|a|den|dan)\\b"));
   if (!m) return null;
-  const d = Number(m[1].replace(/\./g, "").replace(",", "."));
+  const raw = m[1];
+  const d = Number(raw.includes(",") || /^\d{1,3}(?:\.\d{3})+$/.test(raw) ? raw.replace(/\./g, "").replace(",", ".") : raw);
   return d > 0 ? d : null;
 }
 
@@ -296,8 +308,13 @@ export async function bekobotCevapla(soru, veri, { simdi = Date.now() } = {}) {
   }
   if (sistem) return sistemRaporu(veri, simdi);
   if (satisSorusu) {
-    const d = donemler(bugunIst(simdi));
-    const sec = /bugun/.test(duz) ? d.bugun : /hafta/.test(duz) ? d.hafta : /30|otuz/.test(duz) ? d.otuz : /\b7\b|yedi/.test(duz) ? d.yedi : /\bay\b|bu ay|aylik/.test(duz) ? d.ay : d.bugun;
+    const bugun = bugunIst(simdi), d = donemler(bugun), donem = uaDonemSec(metin, bugun);
+    if (donem?.desteksiz) return { baslik: "Satış dönemi", satirlar: ["Bu tarih ifadesi çözümlenemedi. Satışlar ekranından tarih aralığı seçin; bugün olarak hesaplanmadı."], kaynaklar: [] };
+    if (donem) {
+      if (donem.bas > donem.bit || donem.bas > bugun || gunEkle(donem.bas, SATIS_AZAMI_GUN - 1) < donem.bit) return { baslik: "Satış dönemi", satirlar: ["En fazla " + SATIS_AZAMI_GUN + " günlük geçerli dönem seçin."], kaynaklar: [] };
+      return satisRaporu(veri.ek, donem.bas, donem.bit > bugun ? bugun : donem.bit, donem.ad.charAt(0).toLocaleUpperCase("tr-TR") + donem.ad.slice(1), simdi);
+    }
+    const sec = /30|otuz/.test(duz) ? d.otuz : /\b7\b|yedi/.test(duz) ? d.yedi : /\bay\b/.test(duz) ? d.ay : d.bugun;
     return satisRaporu(veri.ek, sec[1], sec[2], sec[0], simdi);
   }
   if (/onay|gorev|bekleyen/.test(duz)) {
