@@ -217,7 +217,8 @@ export function uaModelSatis({ soru, urunler, ty, hb, kapsam, bugun }) {
   const gruplar = [];
   for (const x of adaylar.length ? adaylar : arama.liste) {
     const g = { K: new Set(), adlar: new Set(), urun: x.kayit || x.yalnizHb ? [] : [x], kayitAd: x.ad || "", kod: x.stokKodu || x.barkod };
-    for (const a of [x.barkod, x.stokKodu, x.hbSku]) if (uaNorm(a).length >= 5) g.K.add(A(a));
+    /* Yapısal kimlik alanlarında uzunluk şartı yok: kısa gerçek SKU da arşivde eşleşir. */
+    for (const a of [x.barkod, x.stokKodu, x.hbSku]) if (uaNorm(a) && uaNorm(a) !== "bilinmiyor") g.K.add(A(a));
     for (const m of String(x.ad ?? "").match(/\b\d{8,13}\b/g) || []) g.K.add(A(m));
     if (x.kayit && x.ad) g.adlar.add(x.ad);
     for (let i = gruplar.length - 1; i >= 0; i--) {
