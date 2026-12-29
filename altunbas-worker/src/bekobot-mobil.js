@@ -311,6 +311,11 @@ export async function bekobotCevapla(soru, veri, { simdi = Date.now() } = {}) {
       secenekler: secilen.belirsiz.map((k) => ({ ad: k, soru: k + " komisyon sonrası" })), kaynaklar: [] };
     return urunRaporu(metin, veri, { ...arama, liste: secilen.liste }, simdi);
   }
+  // Bir urun komisyon sorusundaki "guncel" sozcugu sistem destegine yonlendirmesin.
+  if (niyet && arama.kodlu && !arama.liste.length) {
+    return { baslik: "Ürün bulunamadı", satirlar: ["Bu kod katalogda eşleşmedi: " + arama.anahtar + ". Güncel fiyat ve komisyon hesaplanmadı; stok kodunu veya barkodu kontrol edin."],
+      secenekler: arama.oneriler.map((r) => ({ ad: String(r.ad ?? "").slice(0, 48) + " · " + (r.stokKodu || r.barkod), soru: (r.stokKodu || r.barkod) + " komisyon sonrası" })), kaynaklar: [] };
+  }
   if (sistem) return sistemRaporu(veri, simdi);
   if (satisSorusu) {
     const bugun = bugunIst(simdi), d = donemler(bugun), donem = uaDonemSec(metin, bugun);
