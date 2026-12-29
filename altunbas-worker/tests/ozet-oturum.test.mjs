@@ -43,3 +43,15 @@ test("yalniz uygulama ici tarayicinin basarisizligi Chrome durumunu degistirmez"
   const o = calistir(deneme("2026-12-26T12:40:00+03:00", { dahili: "OTURUM KAPALI" }));
   assert.equal(o.durum, "erisildi");
 });
+test("aciklamali ve olumsuz kayitlar: kapali onekle, acik yalniz tam eslesmeyle", () => {
+  const ic = (sonuc) => calistir({ uygulama_ici_tarayici_kontrolu: { sonuc, tarih: "2026-12-26T12:40:00+03:00" } }).icDurum;
+  assert.equal(ic("OTURUM KAPALI - /v2/auth giris ekranina yonlendi"), "kapali");
+  assert.equal(ic("Oturum kapalı (giriş ekranı)"), "kapali");
+  assert.equal(ic("OTURUM ACIK"), "acik");
+  for (const s of ["KAPALI DEGIL", "ACIK DEGIL", "erisilemedi - zaman asimi", "ACIK - dogrulanamadi"]) assert.equal(ic(s), null, s);
+});
+test("90 dakikayi asan uygulama ici olcum kapali gosterilmez", () => {
+  const o = calistir({ tarih: "2026-12-26T12:40:00+03:00", uygulama_ici_tarayici_kontrolu: { sonuc: "OTURUM KAPALI - giris ekrani", tarih: "2026-12-26T11:00:00+03:00" } });
+  const satir = oturumKarti({ oturum: o }, simdi).satirlar[1];
+  assert.match(satir, /bilinmiyor/); assert.doesNotMatch(satir, /KAPALI/);
+});

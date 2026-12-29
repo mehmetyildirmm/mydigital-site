@@ -1,4 +1,4 @@
-import sys,json,hashlib
+import sys,json,hashlib,re
 from datetime import datetime
 D={}
 for arg in sys.argv[1:]:
@@ -16,9 +16,11 @@ def yeni(a,b):
   try: return datetime.fromisoformat(str(a).replace("Z","+00:00"))>datetime.fromisoformat(str(b).replace("Z","+00:00"))
   except (ValueError,TypeError): return False
 def oturum_sonucu(deger):
-  s=" ".join(str(deger or "").upper().translate(str.maketrans("İIŞĞÜÖÇ", "IISGUOC")).replace("-"," ").replace("_"," ").split())
-  if s in ("ACIK", "OTURUM ACIK", "ERISILDI"): return "acik"
-  if s in ("KAPALI", "OTURUM KAPALI"): return "kapali"
+  def sade(x): return " ".join(x.upper().translate(str.maketrans("İIŞĞÜÖÇ", "IISGUOC")).replace("-"," ").replace("_"," ").split())
+  ham=str(deger or "")
+  if sade(ham) in ("ACIK", "OTURUM ACIK", "ERISILDI"): return "acik"
+  # "OTURUM KAPALI - giris ekrani" gibi aciklamali kayit: yalniz ilk bolum okunur. "Acik" icin tam eslesme sart.
+  if sade(re.split(r"\s[-–—]\s|[(:;,]", ham, maxsplit=1)[0]) in ("KAPALI", "OTURUM KAPALI"): return "kapali"
   return None
 def paket(veri,**k): return dict(k,veri=veri,ozet=hashlib.sha256(veri.encode()).hexdigest()[:16])
 cik={}
