@@ -4,7 +4,7 @@ import { buyboxOzeti } from "./buyboxozet.js";
 import { sepette365Ozeti, sepette365AdKaynagi } from "./sepette365.js";
 import { hbCanliYapilandirildi, hbYapilandirildi } from "./hepsiburada.js";
 import { mobilOzetOku, mobilHbOku, mobilEkOku } from "./kopru.js";
-import { bekobotCevapla, oturumKarti, satisIstegi } from "./bekobot-mobil.js";
+import { bekobotCevapla, oturumKarti, satisIstegi, bugunKarti } from "./bekobot-mobil.js";
 import { islemAl, kuyrukOku, ISLEM_TURLERI } from "./islem.js";
 import { ofis3dYaniti } from "./ofis3d.js";
 import { rolBul, kullaniciProfili, yetkisiVar } from "./roller.js";
@@ -414,18 +414,24 @@ function nokta(s){
 function ekranOzet(){
   const b = VERI.bugun || {}, s = VERI.sistem || {}, o = VERI.ofis || {};
   const bil = Array.isArray(VERI.bildirimler) ? VERI.bildirimler : [];
-  /* Sunucudaki özet henüz yenilenmediyse dünün rakamı "Bugün" diye yazılmaz. */
+  /* Satış rakamı satış sekmesiyle aynı gün arşivinden gelir. Saatlik özetin tutarı iptalleri de
+     içerdiği için yalnız "ham" adıyla ayrıca gösterilir. */
   const istBugun = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
-  const baslik = b.gun === istBugun ? "Bugün · " + b.gun
+  const a = VERI.bugunArsiv && VERI.bugunArsiv.var && VERI.bugunArsiv.gun === istBugun ? VERI.bugunArsiv : null;
+  const olcum = a && a.olcum ? new Date(a.olcum).toLocaleString("tr-TR", {timeZone:"Europe/Istanbul", day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"}) : "bilinmiyor";
+  const baslik = a || b.gun === istBugun ? "Bugün · " + istBugun
     : b.gun ? "Son kayıt · " + b.gun + " (bugünün verisi değil)" : "Bugünün verisi okunmadı";
-  let h = '<div class="kart"><h2>'+kacar(baslik)+'</h2>'
-    + '<div class="buyuk">'+para(b.brutCiro)+'</div>'
-    + '<div class="not">Brüt ciro. '+kacar(VERI.kapsam || "")+'</div>'
-    + '<div class="sat"><span>Sipariş</span><b>'+sayi(b.siparisAdedi)+'</b></div>'
-    + '<div class="sat"><span>Paket</span><b>'+sayi(b.paketAdedi)+'</b></div>'
-    + '<div class="sat"><span>İptal</span><b>'+para(b.iptalTutari)+'</b></div>'
-    + '<div class="sat"><span>İade</span><b>'+para(b.iadeTutari)+'</b></div>'
-    + '</div>';
+  let h = '<div class="kart"><h2>'+kacar(baslik)+'</h2>';
+  if (a) h += '<div class="buyuk">'+para(a.brut)+'</div>'
+    + '<div class="not">Trendyol brüt ciro · iptal/iade/tedarik hariç · net kâr değil · okuma '+kacar(olcum)+'</div>'
+    + '<div class="sat"><span>Sipariş</span><b>'+sayi(a.siparis)+'</b></div>'
+    + '<div class="sat"><span>Adet</span><b>'+sayi(a.adet)+'</b></div>'
+    + '<div class="sat"><span>Hariç: iptal '+sayi(a.iptalN)+'</span><b>'+para(a.iptal)+'</b></div>'
+    + '<div class="sat"><span>Hariç: iade '+sayi(a.iadeN)+'</span><b>'+para(a.iade)+'</b></div>'
+    + '<div class="sat"><span>Hariç: tedarik '+sayi(a.tedarikN)+'</span><b>'+para(a.tedarik)+'</b></div>';
+  else h += '<div class="buyuk">veri yok</div><div class="not">Bugünün gün arşivi henüz mobile aktarılmadı. Bu, 0 satış demek değildir.</div>';
+  if (b.gun === istBugun && b.brutCiro != null) h += '<div class="not">Ham sipariş tutarı (saatlik özet, iptal ve iade dahil): '+para(b.brutCiro)+'. Satış toplamı değildir.</div>';
+  h += '</div>';
   h += '<div class="kart"><h2>Bekleyen iş</h2>'
     + '<div class="sat"><span>Kargoya verilmemiş</span><b>'+sayi(s.kargoyaVerilmemis)+'</b></div>'
     + '<div class="sat"><span>Faturasız</span><b>'+sayi(s.faturasiz)+'</b></div>'
@@ -1578,6 +1584,7 @@ export async function uygulamaIstegi(istek, env, durumOku) {
       kullanici: k.eposta,
       yetki: "SALT OKUNUR",
       sunucuZamani: new Date().toISOString(),
+      bugunArsiv: bugunKarti(await mobilEkOku(env).catch(() => null)),
       bugun: {
         gun: b.gun, siparisAdedi: b.siparisAdedi, paketAdedi: b.paketAdedi,
         brutCiro: b.brutCiro, iptalTutari: b.iptalTutari,
