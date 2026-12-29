@@ -138,6 +138,12 @@ export function uaUrunAra(liste, soru) {
     const oneriler = rakam ? dizin.filter((x) => [...x.kodlar].some((c) => c.includes(rakam) || (rakam.length >= 5 && c.startsWith(rakam.slice(0, -1))))).slice(0, 5).map((x) => x.r) : [];
     return { liste: [], tur: "yok", kodlu: true, anahtar: kodlu, oneriler };
   }
+  /* Acikca istenen kisa harfli kod bulunamadiysa genel satis raporuna dusme. */
+  const acikKod = uaKatla(soru).match(/\b(?:stok\s+kodu|urun\s+kodu|model\s+kodu|barkod(?:u)?)\s*[:#]?\s*([a-z0-9][a-z0-9_.-]{1,39})\b/);
+  const acikAnahtar = uaNorm(acikKod?.[1]);
+  if (acikAnahtar && !UA_DOLGU.has(acikAnahtar) && !/^(satis|adedi|adet|ciro|nedir|bilinmiyor|var|yok)$/.test(acikAnahtar)) {
+    return { liste: [], tur: "yok", kodlu: true, anahtar: acikAnahtar, oneriler: [] };
+  }
   /* 2) urun adi: butun anlamli kelimeler adda gecmeli */
   const ad = dolgusuz.filter((x) => x.length >= 3);
   if (ad.length) {
