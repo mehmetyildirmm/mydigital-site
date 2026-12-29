@@ -122,6 +122,15 @@ export function satisRaporu(ek, bas, bit, ad, simdi) {
   return { baslik, satirlar, kaynaklar: [kaynak("Trendyol gün arşivi", ek.satis.tyOkunma, 24, simdi), kaynak("Hepsiburada sipariş arşivi", ek.satis.hbOkunma, 24, simdi)] };
 }
 
+/* Ana ekran "Bugün" kartı: satış sekmesi ve gün dökümü ile AYNI arşiv bloğu ve süzgeç.
+ * Bugünün kaydı yoksa ya da eksikse null döner; 0 sayılmaz. */
+export function bugunKarti(ek, simdi = Date.now()) {
+  const gun = bugunIst(simdi), a = satisSatirlari(ek).T.find((x) => x.gun === gun)?.a;
+  if (!a || a[12] !== 1) return { gun, var: false };
+  return { gun, var: true, brut: a[0], siparis: a[2], adet: a[3], iptalN: a[4], iptal: a[5], iadeN: a[6], iade: a[7],
+    tedarikN: a[8], tedarik: a[9], olcum: ek.satis.tyOkunma || null };
+}
+
 /* Gun dokumu: veri olmayan gun null (0 satis degil). */
 export function gunDokumu(ek, bas, bit, bugun) {
   const s = satisSatirlari(ek), ty = new Map(s.T.map((x) => [x.gun, x.a])), hb = new Map(s.H.map((x) => [x.gun, x.a]));
