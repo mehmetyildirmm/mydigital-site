@@ -105,10 +105,13 @@ export function uaUrunAra(liste, soru) {
   for (let n = Math.min(8, w.length); n >= 1; n--) {
     for (let i = 0; i + n <= w.length; i++) {
       const parca = w.slice(i, i + n), k = parca.join("");
-      if (k.length < 5 || UA_DOLGU.has(k)) continue;
+      if (UA_DOLGU.has(k) || k === "bilinmiyor") continue;
+      // Kisa harfli SKU/model sadece yapisal alanda birebir eslesir; rapor kelimeleri kod degildir.
+      const kisa = k.length < 5;
+      if (kisa && (!/^[a-z]{2,4}$/.test(k) || parca.some((t) => UA_DOLGU.has(t) || /^(son|ay|gun|yil|dun|adet|tane|ciro|iade|satis|hafta|mart|ocak|ekim|beko)$/.test(t)))) continue;
       let tam = dizin.filter((x) => x.alan.includes(k));
       /* Yalniz "model" alani tuttuysa ayni modeli adinda tasiyan urunler de gelir (tekil urun / set). */
-      if (tam.length && !tam.some((x) => [x.r.barkod, x.r.stokKodu, x.r.hbSku].some((a) => uaNorm(a) === k))) {
+      if (!kisa && tam.length && !tam.some((x) => [x.r.barkod, x.r.stokKodu, x.r.hbSku].some((a) => uaNorm(a) === k))) {
         tam = dizin.filter((x) => tam.includes(x) || x.kodlar.has(k));
         tam.sort((a, b) => /\bset/.test(uaKatla(a.r.ad)) - /\bset/.test(uaKatla(b.r.ad)));
       }
