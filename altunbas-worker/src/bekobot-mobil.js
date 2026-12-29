@@ -153,11 +153,15 @@ export function satisIstegi(ek, q, simdi = Date.now()) {
 export function oturumKarti(ek, simdi = Date.now()) {
   const o = ek?.oturum;
   if (!o) return { deger: "bilinmiyor", satirlar: ["Oturum ölçümü mobile henüz aktarılmadı."] };
-  const kapali = /oturum-kapali|erisilemedi/.test(o.durum);
+  const kapali = o.durum === "oturum-kapali";
   const taze = !yasli(o.olcum, 1.5, simdi);
   const deger = !taze ? "bilinmiyor" : kapali ? "kapalı" : o.durum === "erisildi" ? "açık" : "bilinmiyor";
   const satirlar = ["Son ölçüm: " + zaman(o.olcum) + (o.tarayici ? " (" + o.tarayici + ")" : "") + (taze ? "" : " · eski, güncel durum sayılmaz")];
-  if (o.tarayici === "Chrome" && o.icDurum) satirlar.push("Uygulama içi tarayıcı: " + (o.icDurum === "kapali" ? "KAPALI" : "açık") + " (" + zaman(o.icOlcum) + ")");
+  if (o.tarayici === "Chrome" && (o.icOlcum || o.icDurum)) {
+    const icTaze = !yasli(o.icOlcum, 1.5, simdi);
+    const ic = icTaze && o.icDurum === "kapali" ? "KAPALI" : icTaze && o.icDurum === "acik" ? "açık" : "bilinmiyor";
+    satirlar.push("Uygulama içi tarayıcı: " + ic + " (" + zaman(o.icOlcum) + ")" + (icTaze ? "" : " · eski veya geçersiz ölçüm"));
+  }
   satirlar.push("API'nin çalışması satıcı oturumundan ayrıdır. Bu ekran tarayıcıyı kontrol etmez.");
   return { deger, satirlar };
 }
