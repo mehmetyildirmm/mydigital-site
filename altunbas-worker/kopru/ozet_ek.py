@@ -15,6 +15,11 @@ def m(x):
 def yeni(a,b):
   try: return datetime.fromisoformat(str(a).replace("Z","+00:00"))>datetime.fromisoformat(str(b).replace("Z","+00:00"))
   except (ValueError,TypeError): return False
+def oturum_sonucu(deger):
+  s=" ".join(str(deger or "").upper().translate(str.maketrans("İIŞĞÜÖÇ", "IISGUOC")).replace("-"," ").replace("_"," ").split())
+  if s in ("ACIK", "OTURUM ACIK", "ERISILDI"): return "acik"
+  if s in ("KAPALI", "OTURUM KAPALI"): return "kapali"
+  return None
 def paket(veri,**k): return dict(k,veri=veri,ozet=hashlib.sha256(veri.encode()).hexdigest()[:16])
 cik={}
 h=D.get("hbilan",{}).get("guncel")
@@ -32,13 +37,13 @@ if tk and tk.get("hepsiburada_durum") and tk.get("tarih"):
   ok=tk.get("oturum_kontrolu") or {}; ic=tk.get("uygulama_ici_tarayici_kontrolu") or {}
   cik["oturum"]=dict(durum=str(tk["hepsiburada_durum"])[:40],olcum=tk["tarih"],
     tarayici="Chrome" if "chrome" in str(ok.get("tarayici","")).lower() else "uygulama içi" if ok.get("tarayici") else None,
-    icDurum=("kapali" if "KAPALI" in str(ic.get("sonuc","")).upper() else "acik") if ic.get("sonuc") else None,
+    icDurum=oturum_sonucu(ic.get("sonuc")),
     icOlcum=ic.get("tarih"))
   # En yeni deneme kazanir: son basarili okumadan SONRAKI basarisiz Chrome denemesi "acik" gorunmemeli.
   # Yalniz uygulama ici tarayicinin basarisizligi Chrome durumunu degistirmez (icDurum ayrica gider).
   bd=tk.get("son_basarisiz_deneme") or {}
   if bd.get("chrome") and yeni(bd.get("tarih"),tk["tarih"]):
-    cik["oturum"].update(durum="oturum-kapali" if "KAPALI" in str(bd["chrome"]).upper() else "bilinmiyor",
+    cik["oturum"].update(durum="oturum-kapali" if oturum_sonucu(bd["chrome"]) == "kapali" else "bilinmiyor",
       olcum=bd["tarih"],tarayici="Chrome")
 # satis: gun satirlari (masaustu satisHesapla/komSatirlari/hbHesapla ile ayni kurallar)
 ars=D.get("siparisarsiv",{}); hb=D.get("hbarsiv",{}).get("guncel"); tyk=D.get("tykom",{}).get("guncel")
