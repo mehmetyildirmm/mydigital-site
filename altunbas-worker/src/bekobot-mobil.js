@@ -166,6 +166,8 @@ export function oturumKarti(ek, simdi = Date.now()) {
   const taze = !yasli(o.olcum, 1.5, simdi);
   const deger = !taze ? "bilinmiyor" : kapali ? "kapalı" : o.durum === "erisildi" ? "açık" : "bilinmiyor";
   const satirlar = ["Son ölçüm: " + zaman(o.olcum) + (o.tarayici ? " (" + o.tarayici + ")" : "") + (taze ? "" : " · eski, güncel durum sayılmaz")];
+  /* Eski olcum "acik" sayilmaz, ama o an ne okundugu gizlenmez. */
+  if (!taze && (kapali || o.durum === "erisildi")) satirlar.push("O ölçümde satıcı oturumu " + (kapali ? "KAPALI" : "açık") + " görülmüştü.");
   if (o.tarayici === "Chrome" && (o.icOlcum || o.icDurum)) {
     const icTaze = !yasli(o.icOlcum, 1.5, simdi);
     const ic = icTaze && o.icDurum === "kapali" ? "KAPALI" : icTaze && o.icDurum === "acik" ? "açık" : "bilinmiyor";
