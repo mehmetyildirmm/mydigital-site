@@ -74,7 +74,7 @@ export async function mobilBuyboxOku(env, durumOku, {cursor, bildirimYetkisi=fal
       tavan:MOBIL_BB_TAVAN, eksik },
     bildirimler: Array.isArray(gecmis) ? gecmis.filter(b=>typeof b?.imza==="string" && b.imza.startsWith("bbfirsat-"))
       .slice(0,8).map(b=>({zaman:tarih(b.zaman), metin:metin(b.metin,700)})):[],
-    hepsiburada:"Bu ekranda Hepsiburada otomatik Buybox fırsatları henüz bağlı değil.",
+    hepsiburada:"Hepsiburada yakın yarışlar aşağıdaki Hepsiburada · Buybox özeti kartındadır; otomatik bildirim üretilmez.",
     not:"Fiyat farkı gözlemdir; fiyat önerisi değildir. Maliyet, komisyon ve kargo bilinmeden kârlılık hesaplanamaz."
   };
 }

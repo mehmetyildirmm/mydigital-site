@@ -450,6 +450,7 @@ function ekranOzet(){
     }
     h += '</div>';
   }
+  h += '<div class="kart"><h2>Sürüm notu · 31.12.2026</h2><div class="not">Eski oturum ölçümünde artık ne görüldüğü yazıyor (güncel sayılmaz). Buybox ekranı Hepsiburada özet kartına yönlendiriyor. Test: otomatik testler geçti. Gerçek iPhone kontrolü yapılmadı.</div></div>';
   return h;
 }
 
